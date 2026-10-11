@@ -9,7 +9,8 @@ import {
   Loader2, Search, List, ChevronLeft, ChevronRight, Mail,
   FileText, Hash, ShieldCheck, UserCheck, UserX, Ban, Footprints, Plus, Users,
 } from 'lucide-react';
-import { NewVisitModal, CancelVisitModal, TodayQueue, staffApi } from '../components/FrontDesk';
+import { NewVisitModal, CancelVisitModal, TodayQueue } from '../components/FrontDesk';
+import { staffApi } from '../api';
 
 const API_BASE   = process.env.REACT_APP_API_URL    || 'http://localhost:3000';
 

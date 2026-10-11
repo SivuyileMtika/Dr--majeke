@@ -139,6 +139,10 @@ class FakeFirestore {
         if (!col || !col.has(ref.id)) throw new Error(`fakeFirestore: transaction update() on missing doc ${ref._collectionName}/${ref.id}`);
         col.set(ref.id, { ...col.get(ref.id), ...patch });
       },
+      delete(ref) {
+        const col = store.get(ref._collectionName);
+        if (col) col.delete(ref.id);
+      },
     };
     return fn(txn);
   }

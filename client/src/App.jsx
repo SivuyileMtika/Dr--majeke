@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { auth } from './firebase';
 import DoctorDashboard from './pages/DoctorDashboard';
+import DoctorWorkspace from './pages/DoctorWorkspace';
 import Login from './pages/Login';
 
 // The dashboard role comes from the account's custom claims (assigned with
@@ -18,6 +19,7 @@ async function roleOf(user) {
 function App() {
   const [user, setUser] = useState(undefined); // undefined = still checking, null = signed out
   const [role, setRole] = useState(undefined); // undefined = still checking, null = no staff role
+  const [doctorTab, setDoctorTab] = useState('consultations');
 
   useEffect(() => onAuthStateChanged(auth, async u => {
     setRole(undefined);
@@ -34,8 +36,18 @@ function App() {
   }
 
   const topBar = (
-    <div className="d-flex justify-content-end p-2 border-bottom bg-white">
-      <span className="text-muted small me-3 align-self-center">{user.email}</span>
+    <div className="d-flex align-items-center p-2 border-bottom bg-white">
+      {role === 'doctor' && (
+        <div className="btn-group btn-group-sm me-auto">
+          <button className={`btn ${doctorTab === 'consultations' ? 'btn-dark' : 'btn-outline-secondary'}`} onClick={() => setDoctorTab('consultations')}>
+            Consultations
+          </button>
+          <button className={`btn ${doctorTab === 'appointments' ? 'btn-dark' : 'btn-outline-secondary'}`} onClick={() => setDoctorTab('appointments')}>
+            Appointments
+          </button>
+        </div>
+      )}
+      <span className="text-muted small me-3 ms-auto align-self-center">{user.email}</span>
       <button className="btn btn-sm btn-outline-secondary" onClick={() => signOut(auth)}>
         Log out
       </button>
@@ -56,7 +68,9 @@ function App() {
   return (
     <>
       {topBar}
-      <DoctorDashboard role={role} />
+      {role === 'doctor' && doctorTab === 'consultations'
+        ? <DoctorWorkspace />
+        : <DoctorDashboard role={role} />}
     </>
   );
 }

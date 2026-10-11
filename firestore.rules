@@ -35,6 +35,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Clinical records (consultations, clinical_profiles) and audit_log —
+    // server only, never the client SDK, for either role. The doctor's page
+    // reaches them exclusively through /api/v1/clinical (requireDoctor),
+    // which also writes the audit trail. Covered by the deny-all below;
+    // listed here so nobody "helpfully" opens them up later.
+    match /consultations/{id}     { allow read, write: if false; }
+    match /clinical_profiles/{id} { allow read, write: if false; }
+    match /audit_log/{id}         { allow read, write: if false; }
+
     // Everything else — deny
     match /{document=**} {
       allow read, write: if false;

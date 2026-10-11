@@ -1,0 +1,92 @@
+// Common general-practice ICD-10 codes (WHO ICD-10, as used in South
+// Africa), offered as suggestions in the diagnosis picker. Not the full
+// classification: any valid code can still be typed in directly, and the
+// server validates the format. Codes the practice uses often that aren't
+// here should be added to this list.
+const ICD10_COMMON = [
+  ['J06.9', 'Acute upper respiratory infection, unspecified'],
+  ['J02.9', 'Acute pharyngitis, unspecified'],
+  ['J03.9', 'Acute tonsillitis, unspecified'],
+  ['J01.9', 'Acute sinusitis, unspecified'],
+  ['J20.9', 'Acute bronchitis, unspecified'],
+  ['J18.9', 'Pneumonia, unspecified'],
+  ['J11.1', 'Influenza with other respiratory manifestations, virus not identified'],
+  ['J30.4', 'Allergic rhinitis, unspecified'],
+  ['J45.9', 'Asthma, unspecified'],
+  ['J44.9', 'Chronic obstructive pulmonary disease, unspecified'],
+  ['U07.1', 'COVID-19, virus identified'],
+  ['R05',   'Cough'],
+  ['R50.9', 'Fever, unspecified'],
+  ['R51',   'Headache'],
+  ['G43.9', 'Migraine, unspecified'],
+  ['R42',   'Dizziness and giddiness'],
+  ['R53',   'Malaise and fatigue'],
+  ['R11',   'Nausea and vomiting'],
+  ['R10.4', 'Other and unspecified abdominal pain'],
+  ['I10',   'Essential (primary) hypertension'],
+  ['I20.9', 'Angina pectoris, unspecified'],
+  ['I50.9', 'Heart failure, unspecified'],
+  ['I83.9', 'Varicose veins of lower extremities without ulcer or inflammation'],
+  ['E11.9', 'Type 2 diabetes mellitus without complications'],
+  ['E10.9', 'Type 1 diabetes mellitus without complications'],
+  ['E78.5', 'Hyperlipidaemia, unspecified'],
+  ['E03.9', 'Hypothyroidism, unspecified'],
+  ['E66.9', 'Obesity, unspecified'],
+  ['E86',   'Volume depletion'],
+  ['D64.9', 'Anaemia, unspecified'],
+  ['B24',   'Unspecified human immunodeficiency virus [HIV] disease'],
+  ['Z21',   'Asymptomatic human immunodeficiency virus [HIV] infection status'],
+  ['A16.2', 'Tuberculosis of lung, without mention of bacteriological or histological confirmation'],
+  ['A09.9', 'Gastroenteritis and colitis of unspecified origin'],
+  ['B54',   'Unspecified malaria'],
+  ['B01.9', 'Varicella without complication'],
+  ['B02.9', 'Zoster without complication'],
+  ['K29.7', 'Gastritis, unspecified'],
+  ['K21.9', 'Gastro-oesophageal reflux disease without oesophagitis'],
+  ['K30',   'Dyspepsia'],
+  ['K59.0', 'Constipation'],
+  ['K02.9', 'Dental caries, unspecified'],
+  ['N39.0', 'Urinary tract infection, site not specified'],
+  ['N76.0', 'Acute vaginitis'],
+  ['B37.3', 'Candidiasis of vulva and vagina'],
+  ['A64',   'Unspecified sexually transmitted disease'],
+  ['N40',   'Hyperplasia of prostate'],
+  ['M54.5', 'Low back pain'],
+  ['M54.2', 'Cervicalgia'],
+  ['M25.5', 'Pain in joint'],
+  ['M79.1', 'Myalgia'],
+  ['M19.9', 'Arthrosis, unspecified'],
+  ['M10.9', 'Gout, unspecified'],
+  ['S93.4', 'Sprain and strain of ankle'],
+  ['T14.0', 'Superficial injury of unspecified body region'],
+  ['T14.1', 'Open wound of unspecified body region'],
+  ['L30.9', 'Dermatitis, unspecified'],
+  ['L20.9', 'Atopic dermatitis, unspecified'],
+  ['L50.9', 'Urticaria, unspecified'],
+  ['L03.9', 'Cellulitis, unspecified'],
+  ['L02.9', 'Cutaneous abscess, furuncle and carbuncle, unspecified'],
+  ['B35.9', 'Dermatophytosis, unspecified'],
+  ['L70.0', 'Acne vulgaris'],
+  ['H10.9', 'Conjunctivitis, unspecified'],
+  ['H66.9', 'Otitis media, unspecified'],
+  ['H60.9', 'Otitis externa, unspecified'],
+  ['F32.9', 'Depressive episode, unspecified'],
+  ['F41.9', 'Anxiety disorder, unspecified'],
+  ['G47.0', 'Disorders of initiating and maintaining sleep'],
+  ['G40.9', 'Epilepsy, unspecified'],
+  ['Z00.0', 'General medical examination'],
+  ['Z02.7', 'Issue of medical certificate'],
+  ['Z76.0', 'Issue of repeat prescription'],
+  ['Z30.0', 'General counselling and advice on contraception'],
+  ['Z34.9', 'Supervision of normal pregnancy, unspecified'],
+].map(([code, description]) => ({ code, description }));
+
+export const ICD10_PATTERN = /^[A-Z]\d{2}(\.\d{1,2})?$/;
+
+export function searchIcd10(query, limit = 8) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return ICD10_COMMON
+    .filter(d => d.code.toLowerCase().startsWith(q) || d.description.toLowerCase().includes(q))
+    .slice(0, limit);
+}

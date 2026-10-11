@@ -4,24 +4,10 @@ import {
   X, Search, UserPlus, Loader2, Clock, Phone, Hash, CalendarDays,
   Check, UserCheck, UserX, Ban, Footprints, FileText,
 } from 'lucide-react';
-import { getAuthHeader } from '../authHeader';
-
-const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:3000';
+import { API_BASE, staffApi } from '../api';
 
 const pad      = n => String(n).padStart(2, '0');
 export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
-
-// Calls the server's /api/v1/staff routes with the signed-in user's ID
-// token. Throws an Error carrying the server's message on failure.
-export async function staffApi(method, path, body) {
-  const headers = await getAuthHeader();
-  try {
-    const res = await axios({ method, url: `${API_BASE}/api/v1/staff${path}`, data: body, headers });
-    return res.data;
-  } catch (e) {
-    throw new Error(e.response?.data?.error || 'Request failed');
-  }
-}
 
 // ── Shared bits ─────────────────────────────────────────────────────────
 

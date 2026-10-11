@@ -94,3 +94,39 @@ test('createPatientWithCredentials rejects an email already used by a different 
     (err) => err.code === 'EMAIL_TAKEN'
   );
 });
+
+test('searchTokens indexes every 2+ char prefix of every word', () => {
+  const tokens = identity.searchTokens('Sipho Mtika');
+  for (const t of ['si', 'sipho', 'mt', 'mtika']) assert.ok(tokens.includes(t), t);
+  assert.ok(!tokens.includes('s'));
+  assert.deepEqual(identity.searchTokens(null), []);
+});
+
+test('searchPatients finds by name prefix (any word), phone, or patient ID', async () => {
+  const db = createFakeFirestore();
+  const sipho = await identity.getOrCreatePatientByPhone(db, '0821234567', { name: 'Sipho Mtika' });
+  await identity.getOrCreatePatientByPhone(db, '0831234567', { name: 'Sipho Dlamini' });
+  await identity.getOrCreatePatientByPhone(db, '0841234567', { name: 'Thandi Mtika' });
+
+  assert.equal((await identity.searchPatients(db, 'sip')).length, 2);
+  assert.equal((await identity.searchPatients(db, 'mtika')).length, 2);
+  assert.deepEqual((await identity.searchPatients(db, 'sipho mt')).map(p => p.id), [sipho.id]);
+  assert.deepEqual((await identity.searchPatients(db, '082 123 4567')).map(p => p.id), [sipho.id]);
+  assert.deepEqual((await identity.searchPatients(db, sipho.id.toLowerCase())).map(p => p.id), [sipho.id]);
+  assert.deepEqual(await identity.searchPatients(db, 'x'), []);
+});
+
+test('updatePatientProfile edits whitelisted fields only and reindexes the name', async () => {
+  const db = createFakeFirestore();
+  const p = await identity.getOrCreatePatientByPhone(db, '0821234567');
+  const updated = await identity.updatePatientProfile(db, p.id, {
+    name: ' Lwazi Ndlovu ', medical_aid: 'GEMS', phone: '0000000000', password_hash: 'x',
+  });
+  assert.equal(updated.name, 'Lwazi Ndlovu');
+  assert.equal(updated.medical_aid, 'GEMS');
+  assert.equal(updated.phone, '+27821234567');
+  assert.equal(updated.password_hash, null);
+  assert.deepEqual((await identity.searchPatients(db, 'lwazi')).map(x => x.id), [p.id]);
+  await assert.rejects(identity.updatePatientProfile(db, p.id, { name: '  ' }), err => err.code === 'INVALID_NAME');
+  await assert.rejects(identity.updatePatientProfile(db, 'P-999999', {}), err => err.code === 'NOT_FOUND');
+});

@@ -7,8 +7,9 @@ import {
   Check, X, Clock, Phone, CreditCard, Stethoscope,
   AlertCircle, CalendarDays, User, MessageCircle, Globe,
   Loader2, Search, List, ChevronLeft, ChevronRight, Mail,
-  FileText, Hash, ShieldCheck,
+  FileText, Hash, ShieldCheck, UserCheck, UserX, Ban, Footprints, Plus, Users,
 } from 'lucide-react';
+import { NewVisitModal, CancelVisitModal, TodayQueue, staffApi } from '../components/FrontDesk';
 
 const API_BASE   = process.env.REACT_APP_API_URL    || 'http://localhost:3000';
 
@@ -36,10 +37,34 @@ const fmtTs = ts => {
 };
 
 const STATUS = {
-  pending_approval: { label: 'Pending',   color: '#92400e', bg: '#fef9c3' },
-  confirmed:        { label: 'Confirmed', color: '#14532d', bg: '#dcfce7' },
-  rejected:         { label: 'Rejected',  color: '#7f1d1d', bg: '#fee2e2' },
+  pending_approval: { label: 'Pending',     color: '#92400e', bg: '#fef9c3' },
+  confirmed:        { label: 'Confirmed',   color: '#14532d', bg: '#dcfce7' },
+  rejected:         { label: 'Rejected',    color: '#7f1d1d', bg: '#fee2e2' },
+  arrived:          { label: 'Arrived',     color: '#6d28d9', bg: '#ede9fe' },
+  in_consultation:  { label: 'With doctor', color: '#1d4ed8', bg: '#dbeafe' },
+  completed:        { label: 'Seen',        color: '#14532d', bg: '#dcfce7' },
+  no_show:          { label: 'No-show',     color: '#7f1d1d', bg: '#fee2e2' },
+  cancelled:        { label: 'Cancelled',   color: '#374151', bg: '#f3f4f6' },
 };
+
+// Calendar cell colour bucket for any status.
+const calClass = status =>
+  status === 'pending_approval' ? 'pending'
+  : ['rejected', 'no_show', 'cancelled'].includes(status) ? 'rejected'
+  : 'confirmed';
+
+const SOURCES = {
+  website:    { label: 'Web',        cls: 'src-web', Icon: Globe },
+  front_desk: { label: 'Front desk', cls: 'src-fd',  Icon: Users },
+  walk_in:    { label: 'Walk-in',    cls: 'src-wi',  Icon: Footprints },
+  whatsapp:   { label: 'WhatsApp',   cls: 'src-wa',  Icon: MessageCircle },
+};
+const sourceOf = apt => SOURCES[apt.source] || SOURCES.whatsapp;
+
+function SourceBadge({ apt, short }) {
+  const { label, cls, Icon } = sourceOf(apt);
+  return <span className={`src-badge ${cls}`}><Icon size={10} /> {short && cls === 'src-wa' ? 'WA' : label}</span>;
+}
 
 const MONTHS  = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAYS_LG = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -149,6 +174,19 @@ const CSS = `
   }
   .src-wa  { background: #dcfce7; color: #15803d; }
   .src-web { background: #dbeafe; color: #1d4ed8; }
+  .src-fd  { background: #f3f4f6; color: #374151; }
+  .src-wi  { background: #ede9fe; color: #6d28d9; }
+
+  .fd-btn {
+    display: flex; align-items: center; gap: 6px;
+    background: #2563eb; border: 1px solid #2563eb; border-radius: 5px;
+    padding: 5px 12px; font-size: 12px; font-weight: 600; color: #fff;
+    cursor: pointer; transition: all .12s; white-space: nowrap;
+  }
+  .fd-btn:hover { background: #1d4ed8; }
+  .fd-btn.ghost { background: #fff; color: #2563eb; }
+  .fd-btn.ghost:hover { background: #eff6ff; }
+  .role-tag { font-size: 11px; font-weight: 600; color: #6b7280; background: #f3f4f6; border-radius: 4px; padding: 2px 8px; }
   .status-badge {
     display: inline-flex; align-items: center;
     font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 4px; white-space: nowrap;
@@ -373,7 +411,8 @@ const CSS = `
     .tbl-wrap { display: none; }
     .mobile-list { display: block !important; }
     .det-pane, .day-panel { width: 100%; border-left: none; }
-    .hdr-sub, .hdr-sep { display: none; }
+    .hdr-sub, .hdr-sep, .hdr-date, .role-tag { display: none; }
+    .fd-btn .fd-label { display: none; }
     .hdr { padding: 0 16px; }
     .toolbar { padding: 8px 14px; }
     .cal-dow { font-size: 10px; padding: 6px 4px; }
@@ -469,7 +508,7 @@ function StatusBadge({ status }) {
   return <span className="status-badge" style={{ background: s.bg, color: s.color }}>{s.label}</span>;
 }
 
-function DetailPane({ apt, loading, onApprove, onReject, onClose }) {
+function DetailPane({ apt, loading, canManage, onApprove, onReject, onStatus, onCancel, onClose }) {
   const s = STATUS[apt.status] || { label: apt.status, color: '#374151', bg: '#f3f4f6' };
   const reasonForVisit = apt.reason_for_visit || apt.reason || null;
   return (
@@ -557,11 +596,20 @@ function DetailPane({ apt, loading, onApprove, onReject, onClose }) {
             </div>
           )}
 
+          {apt.cancel_reason && (
+            <div className="det-field">
+              <div className="det-lbl"><Ban size={10} /> Cancellation Reason</div>
+              <div className="det-val" style={{ background: '#f3f4f6', padding: '8px 10px', borderRadius: 5, fontSize: 12, lineHeight: 1.5 }}>
+                {apt.cancel_reason}
+              </div>
+            </div>
+          )}
+
           <div className="det-field">
             <div className="det-lbl">
-              {apt.source === 'website' ? <Globe size={10} /> : <MessageCircle size={10} />} Source
+              {React.createElement(sourceOf(apt).Icon, { size: 10 })} Source
             </div>
-            <div className="det-val">{apt.source === 'website' ? 'Website' : 'WhatsApp'}</div>
+            <div className="det-val">{apt.source === 'website' ? 'Website' : sourceOf(apt).label}</div>
           </div>
 
           <div className="det-field">
@@ -577,7 +625,26 @@ function DetailPane({ apt, loading, onApprove, onReject, onClose }) {
           )}
 
         </div>
-        {apt.status === 'pending_approval' && (
+        {canManage && (apt.status === 'confirmed' || apt.status === 'pending_approval' || apt.status === 'arrived') && (
+          <div className="det-actions">
+            {apt.status !== 'arrived' && (
+              <>
+                <button className="btn-a" style={{ flex: 1, background: '#6d28d9' }} disabled={loading}
+                  onClick={() => { onStatus('arrived'); onClose(); }}>
+                  <UserCheck size={13} /> Arrived
+                </button>
+                <button className="btn-r" style={{ flex: 1 }} disabled={loading}
+                  onClick={() => { onStatus('no_show'); onClose(); }}>
+                  <UserX size={13} /> No-show
+                </button>
+              </>
+            )}
+            <button className="btn-r" style={{ flex: 1 }} disabled={loading} onClick={onCancel}>
+              <Ban size={13} /> Cancel
+            </button>
+          </div>
+        )}
+        {canManage && apt.status === 'pending_approval' && (
           <div className="det-actions">
             <button className="btn-a" style={{ flex: 1 }} disabled={loading}
               onClick={() => { onApprove(); onClose(); }}>
@@ -596,7 +663,7 @@ function DetailPane({ apt, loading, onApprove, onReject, onClose }) {
   );
 }
 
-function CalendarView({ appointments, onOpenApt, onReject, act, actionLoading }) {
+function CalendarView({ appointments, canManage, onOpenApt, onReject, act, actionLoading }) {
   const [month, setMonth]     = useState(new Date());
   const [dayPanel, setDayPanel] = useState(null);
 
@@ -684,7 +751,7 @@ function CalendarView({ appointments, onOpenApt, onReject, act, actionLoading })
                   <div className="cell-apts">
                     {visible.map(apt => (
                       <div key={apt.id}
-                        className={`cell-apt ${apt.status === 'confirmed' ? 'confirmed' : apt.status === 'rejected' ? 'rejected' : 'pending'}`}
+                        className={`cell-apt ${calClass(apt.status)}`}
                         onClick={e => { e.stopPropagation(); onOpenApt(apt); }}>
                         <Clock size={9} style={{ flexShrink: 0 }} />
                         {apt.time} {apt.patient_name?.split(' ')[0]}
@@ -721,7 +788,7 @@ function CalendarView({ appointments, onOpenApt, onReject, act, actionLoading })
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <StatusBadge status={apt.status} />
-                        {apt.status === 'pending_approval' && (
+                        {canManage && apt.status === 'pending_approval' && (
                           <div className="dp-apt-actions" onClick={e => e.stopPropagation()}>
                             <button className="btn-a" disabled={!!actionLoading[apt.id]} onClick={() => act(apt.id, true)}>
                               <Check size={11} /> Approve
@@ -750,11 +817,18 @@ const FILTERS = [
   { key: 'rejected',         label: 'Rejected' },
 ];
 
-export default function DoctorDashboard() {
+// Front desk (admin role) runs this dashboard: approving WhatsApp/website
+// requests, bookings, walk-ins and the queue. The doctor sees the same
+// appointments read-only, from the Appointments tab of their own page —
+// approvals are reception's job, the doctor's is the consultation.
+export default function DoctorDashboard({ role }) {
+  const canManage = role === 'admin';
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading]           = useState(true);
   const [error, setError]               = useState(null);
-  const [view, setView]                 = useState('table');
+  const [view, setView]                 = useState(canManage ? 'today' : 'table');
+  const [visitModal, setVisitModal]     = useState(null); // 'booking' | 'walkin' | null
+  const [cancelTarget, setCancelTarget] = useState(null);
   const [filter, setFilter]             = useState('all');
   const [search, setSearch]             = useState('');
   const [actionLoading, setActionLoading] = useState({});
@@ -774,14 +848,14 @@ export default function DoctorDashboard() {
   useEffect(() => { localStorage.setItem('autopilot', autoPilot); }, [autoPilot]);
 
   useEffect(() => {
-    if (!autoPilot || appointments.length === 0) return;
+    if (!canManage || !autoPilot || appointments.length === 0) return;
     appointments.filter(a => a.status === 'pending_approval').forEach((apt, i) => {
       if (autoProcessed.current.has(apt.id)) return;
       autoProcessed.current.add(apt.id);
       const conflict = appointments.some(a => a.id !== apt.id && a.date === apt.date && a.time === apt.time && a.status === 'confirmed');
       setTimeout(() => act(apt.id, !conflict), i * 600);
     });
-  }, [appointments, autoPilot]);
+  }, [appointments, autoPilot, canManage]);
 
   useEffect(() => {
     const q = query(collection(db, 'appointments'), orderBy('created_at', 'desc'));
@@ -795,6 +869,8 @@ export default function DoctorDashboard() {
     setActionLoading(s => ({ ...s, [id]: true }));
     try {
       const headers = await getAuthHeader();
+      // doctorName is the sign-off on the patient's WhatsApp message;
+      // the server records the signed-in staff member as approver.
       await axios.post(`${API_BASE}/confirm-appointment`,
         { appointmentId: id, confirm, doctorName: 'Dr. SG Majeke', rejectionReason: rejectionReason || '' },
         { headers }
@@ -809,6 +885,23 @@ export default function DoctorDashboard() {
   };
 
   const startReject = apt => setRejectTarget(apt);
+
+  const STATUS_BANNERS = { arrived: 'Checked in', no_show: 'Marked as no-show', cancelled: 'Visit cancelled' };
+
+  // Front-desk status change (arrived / no_show / cancelled). The table and
+  // queue update on their own via the Firestore snapshot listener.
+  const setVisitStatus = async (apt, status, reason) => {
+    setActionLoading(s => ({ ...s, [apt.id]: true }));
+    try {
+      await staffApi('post', `/appointments/${apt.id}/status`, { status, reason });
+      showBanner(STATUS_BANNERS[status]);
+    } catch (e) {
+      showBanner(e.message);
+    } finally {
+      setActionLoading(s => ({ ...s, [apt.id]: false }));
+      setCancelTarget(null);
+    }
+  };
 
   const counts = {
     all:              appointments.length,
@@ -860,17 +953,27 @@ export default function DoctorDashboard() {
             <span className="hdr-sub">General Practitioner</span>
           </div>
           <div className="hdr-right">
+            {role && <span className="role-tag">{role === 'doctor' ? 'Doctor' : 'Front desk'}</span>}
             <span className="hdr-date">{todayFull}</span>
+            {canManage && <>
+            <button className="fd-btn ghost" onClick={() => setVisitModal('walkin')} title="Add walk-in">
+              <Footprints size={13} /><span className="fd-label">Walk-in</span>
+            </button>
+            <button className="fd-btn" onClick={() => setVisitModal('booking')} title="New booking">
+              <Plus size={13} /><span className="fd-label">New booking</span>
+            </button>
             <button className={`ap-btn${autoPilot ? ' on' : ''}`}
               onClick={() => { if (!autoPilot) autoProcessed.current.clear(); setAutoPilot(p => !p); }}>
               <span className="ap-dot" />
               Auto {autoPilot ? 'On' : 'Off'}
             </button>
+            </>}
           </div>
         </header>
 
         {/* Toolbar */}
         <div className="toolbar">
+          {view !== 'today' && <>
           <div className="search-wrap">
             <Search size={13} className="search-icon" />
             <input className="search-input" type="search" placeholder="Search name or phone…"
@@ -884,7 +987,13 @@ export default function DoctorDashboard() {
               </button>
             ))}
           </div>
+          </>}
           <div className="view-toggle">
+            {canManage && (
+              <button className={`view-btn${view === 'today' ? ' active' : ''}`} onClick={() => setView('today')}>
+                <Users size={13} /> Today
+              </button>
+            )}
             <button className={`view-btn${view === 'table' ? ' active' : ''}`} onClick={() => setView('table')}>
               <List size={13} /> List
             </button>
@@ -939,14 +1048,10 @@ export default function DoctorDashboard() {
                           </>
                         ) : <div className="td-pay">Cash</div>}
                       </td>
-                      <td>
-                        {apt.source === 'website'
-                          ? <span className="src-badge src-web"><Globe size={10} /> Web</span>
-                          : <span className="src-badge src-wa"><MessageCircle size={10} /> WhatsApp</span>}
-                      </td>
+                      <td><SourceBadge apt={apt} /></td>
                       <td><StatusBadge status={apt.status} /></td>
                       <td onClick={e => e.stopPropagation()}>
-                        {apt.status === 'pending_approval' ? (
+                        {canManage && apt.status === 'pending_approval' ? (
                           <div className="action-cell">
                             <button className="btn-a" disabled={!!actionLoading[apt.id]} onClick={() => act(apt.id, true)}>
                               {actionLoading[apt.id] ? <Loader2 size={12} className="spinner" /> : <Check size={12} />}
@@ -985,7 +1090,7 @@ export default function DoctorDashboard() {
                         {apt.payment_method === 'medical_aid' ? apt.medical_aid || 'Medical Aid' : 'Cash'}
                       </span>
                     </div>
-                    {apt.status === 'pending_approval' && (
+                    {canManage && apt.status === 'pending_approval' && (
                       <div className="m-card-actions" onClick={e => e.stopPropagation()}>
                         <button className="btn-a" disabled={!!actionLoading[apt.id]} onClick={() => act(apt.id, true)}>
                           <Check size={12} /> Approve
@@ -998,9 +1103,7 @@ export default function DoctorDashboard() {
                   </div>
                   <div className="m-card-right">
                     <StatusBadge status={apt.status} />
-                    {apt.source === 'website'
-                      ? <span className="src-badge src-web"><Globe size={10} /> Web</span>
-                      : <span className="src-badge src-wa"><MessageCircle size={10} /> WA</span>}
+                    <SourceBadge apt={apt} short />
                   </div>
                 </div>
               ))}
@@ -1010,10 +1113,22 @@ export default function DoctorDashboard() {
           </div>
         )}
 
+        {/* Today's queue */}
+        {view === 'today' && (
+          <TodayQueue
+            appointments={appointments}
+            onOpen={setDetail}
+            onStatus={setVisitStatus}
+            onCancel={setCancelTarget}
+            actionLoading={actionLoading}
+          />
+        )}
+
         {/* Calendar view */}
         {view === 'calendar' && (
           <CalendarView
             appointments={appointments}
+            canManage={canManage}
             onOpenApt={setDetail}
             onReject={startReject}
             act={act}
@@ -1026,10 +1141,30 @@ export default function DoctorDashboard() {
       {detail && (
         <DetailPane
           apt={detail}
+          canManage={canManage}
           loading={!!actionLoading[detail.id]}
           onApprove={() => act(detail.id, true)}
           onReject={() => startReject(detail)}
+          onStatus={status => setVisitStatus(detail, status)}
+          onCancel={() => setCancelTarget(detail)}
           onClose={() => setDetail(null)}
+        />
+      )}
+
+      {visitModal && (
+        <NewVisitModal
+          mode={visitModal}
+          onClose={() => setVisitModal(null)}
+          onDone={msg => { setVisitModal(null); showBanner(msg); }}
+        />
+      )}
+
+      {cancelTarget && (
+        <CancelVisitModal
+          apt={cancelTarget}
+          loading={!!actionLoading[cancelTarget.id]}
+          onConfirm={reason => { setDetail(null); setVisitStatus(cancelTarget, 'cancelled', reason.trim() || undefined); }}
+          onClose={() => setCancelTarget(null)}
         />
       )}
 

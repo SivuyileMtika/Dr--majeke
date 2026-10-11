@@ -35,12 +35,13 @@ const {
   handleAwaitingFlow,
 } = require('./services/messageRouter');
 const { seedMedicalAids, seedServices, seedTimeSlots } = require('./utils/seeding');
-const { authMiddleware }            = require('./middleware/auth');
+const { authMiddleware, requireStaff, requireFrontDesk } = require('./middleware/auth');
 const { confirmAppointmentHandler } = require('./controllers/appointmentController');
 const { sendWhatsAppMessage, sendWhatsAppButtons, sendFlowMessage } = require('./utils/whatsappButtons');
 const { decryptRequest, encryptResponse }     = require('./utils/flowCrypto');
 const { createAuthRouter, sessionMiddleware } = require('./modules/auth');
 const { getOrCreatePatientByPhone }           = require('./modules/identity');
+const { createStaffRouter }                   = require('./modules/staff');
 
 dotenv.config();
 
@@ -101,6 +102,7 @@ app.use(bodyParser.json({
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(sessionMiddleware);
 app.use('/api/v1/auth', createAuthRouter(db));
+app.use('/api/v1/staff', requireStaff, createStaffRouter(db));
 
 const PORT = process.env.PORT || 3000;
 
@@ -430,7 +432,7 @@ async function processWebhook(body) {
   }
 }
 
-app.post('/confirm-appointment', authMiddleware, (req, res) => confirmAppointmentHandler(db, req, res));
+app.post('/confirm-appointment', requireFrontDesk, (req, res) => confirmAppointmentHandler(db, req, res));
 
 app.get('/services', async (req, res) => {
   try {

@@ -29,8 +29,9 @@ function matches(data, [field, op, value]) {
 }
 
 class FakeDocSnapshot {
-  constructor(id, data) {
+  constructor(id, data, ref = null) {
     this.id = id;
+    this.ref = ref;
     this._data = data;
     this.exists = data !== undefined;
   }
@@ -49,7 +50,7 @@ class FakeDocRef {
   }
   async get() {
     const raw = this._collection().get(this.id);
-    return new FakeDocSnapshot(this.id, raw ? { ...raw } : undefined);
+    return new FakeDocSnapshot(this.id, raw ? { ...raw } : undefined, this);
   }
   async set(data) {
     this._collection().set(this.id, { ...data });
@@ -85,7 +86,7 @@ class FakeQuery {
     const col = this._store.get(this._collectionName) || new Map();
     let docs = [...col.entries()]
       .filter(([, data]) => this._filters.every(f => matches(data, f)))
-      .map(([id, data]) => new FakeDocSnapshot(id, { ...data }));
+      .map(([id, data]) => new FakeDocSnapshot(id, { ...data }, new FakeDocRef(this._store, this._collectionName, id)));
 
     if (this._order) {
       const { field, direction } = this._order;

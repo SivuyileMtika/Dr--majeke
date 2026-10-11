@@ -21,9 +21,11 @@ async function confirmAppointmentHandler(db, req, res) {
     const status = confirm ? 'confirmed' : 'rejected';
     const clinic = doctorName || 'Dr. SG Majeke';
 
+    // `clinic` signs the WhatsApp message; approved_by records who actually
+    // clicked (the signed-in front-desk user).
     const update = {
       status,
-      approved_by: clinic,
+      approved_by: req.staff?.name || clinic,
       approved_at: admin.firestore.FieldValue.serverTimestamp(),
     };
     if (!confirm && rejectionReason && rejectionReason.trim()) {

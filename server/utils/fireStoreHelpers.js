@@ -80,13 +80,17 @@ async function getAvailableDates(db) {
 
 async function getBookedSlots(db) {
   const snap = await db.collection('appointments')
-    .where('status', 'in', ['confirmed', 'pending_approval'])
+    // Kept in step with ACTIVE_STATUSES in modules/booking — a booking stays
+    // "taken" after check-in, not just while pending/confirmed.
+    .where('status', 'in', ['pending_approval', 'confirmed', 'arrived', 'in_consultation', 'completed'])
     .get();
 
   const result = {};
   snap.docs.forEach(doc => {
-    const { date, time } = doc.data();
-    if (date && time) {
+    const { date, time, walk_in } = doc.data();
+    // Walk-ins carry their arrival time, not a slot — a walk-in at 10:00
+    // mustn't grey out the bookable 10:00 slot on the website.
+    if (date && time && !walk_in) {
       if (!result[date]) result[date] = [];
       if (!result[date].includes(time)) result[date].push(time);
     }

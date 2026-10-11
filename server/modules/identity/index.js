@@ -45,6 +45,19 @@ function normalizeEmail(email) {
   return trimmed.includes('@') ? trimmed : null;
 }
 
+// Every 2+ character prefix of every word in the name, lowercased — stored
+// on the patient as `search_tokens` so front-desk search is a single
+// `array-contains` query (Firestore has no substring/LIKE). Prefixes of
+// *each* word mean "sip", "mtika" and "sipho m" all find "Sipho Mtika".
+function searchTokens(name) {
+  if (!name) return [];
+  const tokens = new Set();
+  for (const word of String(name).toLowerCase().split(/\s+/).filter(Boolean)) {
+    for (let i = 2; i <= Math.min(word.length, 15); i++) tokens.add(word.slice(0, i));
+  }
+  return [...tokens];
+}
+
 function patientsCol(db) { return db.collection('patients'); }
 function phoneIndexCol(db) { return db.collection('patient_phone_index'); }
 function emailIndexCol(db) { return db.collection('patient_email_index'); }
@@ -99,6 +112,7 @@ async function getOrCreatePatientByPhone(db, phone, extra = {}) {
     const patientData = {
       patient_id: patientId,
       name: extra.name || null,
+      search_tokens: searchTokens(extra.name),
       phone: normalized,
       email: null,
       password_hash: null,
@@ -147,7 +161,7 @@ async function createPatientWithCredentials(db, { name, email, phone, passwordHa
       if (existing.password_hash) {
         throw new IdentityError('ACCOUNT_EXISTS', 'An account already exists for this phone number.');
       }
-      const updates = { name: name.trim(), email: normalizedEmail, password_hash: passwordHash, source: 'merged' };
+      const updates = { name: name.trim(), search_tokens: searchTokens(name), email: normalizedEmail, password_hash: passwordHash, source: 'merged' };
       txn.update(patientRef, updates);
       txn.set(emailIdxRef, { patient_id: patientId });
       return { id: patientId, ...existing, ...updates };
@@ -160,6 +174,7 @@ async function createPatientWithCredentials(db, { name, email, phone, passwordHa
     const patientData = {
       patient_id: patientId,
       name: name.trim(),
+      search_tokens: searchTokens(name),
       phone: normalizedPhone,
       email: normalizedEmail,
       password_hash: passwordHash,
@@ -177,6 +192,61 @@ async function createPatientWithCredentials(db, { name, email, phone, passwordHa
   });
 }
 
+// Front-desk lookup: a phone number, a patient ID, or (part of) a name.
+// Name matching is word-prefix, every word of the query must match the
+// start of some word in the patient's name. Patients created before
+// search_tokens existed won't match by name until
+// scripts/backfill-patient-search.js has been run.
+async function searchPatients(db, query, limit = 20) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+
+  if (/^p-\d+$/i.test(q)) {
+    const patient = await getPatientById(db, q.toUpperCase());
+    return patient ? [patient] : [];
+  }
+  if (q.replace(/\D/g, '').length >= 9 && !/[a-z]/i.test(q)) {
+    const patient = await findPatientByPhone(db, q);
+    return patient ? [patient] : [];
+  }
+
+  const words = q.toLowerCase().split(/\s+/).filter(w => w.length >= 2);
+  if (words.length === 0) return [];
+  const snap = await patientsCol(db)
+    .where('search_tokens', 'array-contains', words[0].slice(0, 15))
+    .limit(100)
+    .get();
+  return snap.docs
+    .map(doc => ({ id: doc.id, ...doc.data() }))
+    .filter(p => words.every(w => (p.search_tokens || []).includes(w.slice(0, 15))))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+    .slice(0, limit);
+}
+
+// Fields front-desk staff may edit on a patient. Phone/email are excluded
+// on purpose: they're identity attributes backed by uniqueness indexes and
+// need their own index-swapping flow, not a plain field write.
+const PROFILE_FIELDS = ['name', 'id_number', 'date_of_birth', 'medical_aid', 'medical_plan', 'membership_number'];
+
+async function updatePatientProfile(db, patientId, fields = {}) {
+  const ref = patientsCol(db).doc(patientId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new IdentityError('NOT_FOUND', 'Patient not found');
+
+  const updates = {};
+  for (const key of PROFILE_FIELDS) {
+    if (fields[key] === undefined) continue;
+    const value = typeof fields[key] === 'string' ? fields[key].trim() : fields[key];
+    updates[key] = value === '' ? null : value;
+  }
+  if ('name' in updates) {
+    if (!updates.name) throw new IdentityError('INVALID_NAME', 'Name is required');
+    updates.search_tokens = searchTokens(updates.name);
+  }
+  if (Object.keys(updates).length > 0) await ref.update(updates);
+  return { id: patientId, ...snap.data(), ...updates };
+}
+
 module.exports = {
   PRACTICE_ID,
   IdentityError,
@@ -187,4 +257,7 @@ module.exports = {
   findPatientByEmail,
   getOrCreatePatientByPhone,
   createPatientWithCredentials,
+  searchTokens,
+  searchPatients,
+  updatePatientProfile,
 };

@@ -11,7 +11,7 @@
 // the Railway deployment. Run `npm test` locally once dependencies are
 // installed to confirm.
 
-const { test, before } = require('node:test');
+const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
@@ -37,6 +37,13 @@ before(async () => {
   server = http.createServer(app);
   await new Promise(resolve => server.listen(0, resolve));
   baseUrl = `http://localhost:${server.address().port}`;
+});
+
+// Without this the listening server keeps the process alive and `npm test`
+// never exits (fetch's keep-alive sockets too, hence closeAllConnections).
+after(() => {
+  server.closeAllConnections();
+  server.close();
 });
 
 // Minimal cookie-jar helper: fetch doesn't persist cookies across calls by

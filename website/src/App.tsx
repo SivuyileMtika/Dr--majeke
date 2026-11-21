@@ -799,10 +799,7 @@ function AppContent() {
 
         <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <p className="text-gray-500 text-xs">&copy; 2025 Dr. S Mtika General Practice. All rights reserved.</p>
-          <div className="flex items-center gap-4">
-            <a href="/privacy" className="text-gray-400 hover:text-white text-xs underline">Privacy Policy</a>
-            <p className="text-gray-600 text-xs">Built with care for the community.</p>
-          </div>
+          <p className="text-gray-600 text-xs">Built with care for the community.</p>
         </div>
       </footer>
 

@@ -19,7 +19,9 @@ const mime = {
 };
 
 const server = http.createServer((req, res) => {
-  let filePath = path.join(DIST, req.url === '/' ? 'index.html' : req.url);
+  const urlPath = req.url.split('?')[0];
+  const routes = { '/': 'index.html', '/privacy': 'privacy.html', '/privacy/': 'privacy.html' };
+  let filePath = path.join(DIST, routes[urlPath] || urlPath);
   const ext = path.extname(filePath);
 
   if (!fs.existsSync(filePath) || !ext) {

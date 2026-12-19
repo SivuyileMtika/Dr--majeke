@@ -1,1 +1,15 @@
 * text eol=crlf
+
+# Binary files: never convert line endings (doing so corrupts images)
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.zip binary

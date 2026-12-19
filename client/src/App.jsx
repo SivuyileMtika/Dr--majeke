@@ -35,6 +35,11 @@ function App() {
     });
   }, []);
 
+  // The doctor can also run reception: a header switch flips between their
+  // consultation workspace and the front desk screen.
+  const [doctorView, setDoctorView] = useState(() => localStorage.getItem('doctorView') || 'consult');
+  const switchDoctorView = v => { localStorage.setItem('doctorView', v); setDoctorView(v); };
+
   const switchDemoRole = r => { setDemoRole(r); setRole(r); };
 
   if (user === undefined || (user && role === undefined)) {
@@ -47,6 +52,12 @@ function App() {
 
   const topBar = (
     <AppHeader role={role}>
+      {role === 'doctor' && (
+        <div className="ah-tabs" style={{ marginLeft: 0 }}>
+          <button className={`ah-tab${doctorView === 'consult' ? ' active' : ''}`} onClick={() => switchDoctorView('consult')}>Consultations</button>
+          <button className={`ah-tab${doctorView === 'reception' ? ' active' : ''}`} onClick={() => switchDoctorView('reception')}>Reception</button>
+        </div>
+      )}
       <span className="ah-muted">{user.email}</span>
       {DEMO ? (
         <div className="ah-tabs" style={{ marginLeft: 0 }} title="Demo only: switch roles">
@@ -74,8 +85,9 @@ function App() {
     <div className="app-shell">
       {topBar}
       <div className="app-page">
-        {/* The doctor only runs consultations; appointments are reception's. */}
-        {role === 'doctor' ? <DoctorWorkspace /> : <DoctorDashboard role={role} />}
+        {role === 'doctor' && doctorView === 'consult'
+          ? <DoctorWorkspace />
+          : <DoctorDashboard role="admin" />}
       </div>
     </div>
   );

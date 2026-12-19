@@ -61,7 +61,8 @@ function requireRole(roles, {
 const authMiddleware = requireRole(['doctor', 'admin'], { allowStaticToken: true });
 const requireStaff   = requireRole(['doctor', 'admin']);
 const requireDoctor  = requireRole(['doctor']);
-// Approving/rejecting WhatsApp & website requests is reception's job only.
-const requireFrontDesk = requireRole(['admin']);
+// Approving/rejecting WhatsApp & website requests is reception's job; the
+// doctor can also switch to the reception screen and do it.
+const requireFrontDesk = requireRole(['admin', 'doctor']);
 
 module.exports = { requireRole, rolesFromClaims, authMiddleware, requireStaff, requireDoctor, requireFrontDesk, STAFF_ROLES };

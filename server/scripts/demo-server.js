@@ -130,7 +130,7 @@ async function main() {
   app.use(express.json());
 
   const staff = requireRole(['doctor', 'admin'], { verifyIdToken });
-  const frontDesk = requireRole(['admin'], { verifyIdToken });
+  const frontDesk = requireRole(['admin', 'doctor'], { verifyIdToken });
   const doctor = requireRole(['doctor'], { verifyIdToken });
 
   app.use('/api/v1/staff', staff, createStaffRouter(db));

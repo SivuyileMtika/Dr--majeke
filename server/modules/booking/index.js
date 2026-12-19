@@ -29,19 +29,22 @@ function clinicNow(now = new Date()) {
 }
 
 // Visit lifecycle, shared by every channel:
-//   pending_approval -> confirmed -> arrived -> in_consultation -> completed
+//   pending_approval -> confirmed -> arrived -> ready -> in_consultation -> completed
 // plus the terminal side-exits rejected / cancelled / no_show. Walk-ins
-// start at `arrived`. in_consultation/completed belong to the doctor's
-// consultation flow (Phase B); front desk only moves visits between the
-// statuses below.
+// start at `arrived` (in the waiting room). `ready` means reception has
+// sent the patient to the doctor — the doctor only ever sees and starts
+// `ready` patients. in_consultation/completed belong to the doctor's
+// consultation flow; front desk only moves visits between the statuses
+// below (ready -> arrived takes a patient back to the waiting room).
 const FRONT_DESK_TRANSITIONS = {
-  arrived:   ['pending_approval', 'confirmed'],
+  arrived:   ['pending_approval', 'confirmed', 'ready'],
+  ready:     ['arrived'],
   no_show:   ['pending_approval', 'confirmed'],
-  cancelled: ['pending_approval', 'confirmed', 'arrived'],
+  cancelled: ['pending_approval', 'confirmed', 'arrived', 'ready'],
 };
 
 // Appointment statuses that still occupy their time slot.
-const ACTIVE_STATUSES = ['pending_approval', 'confirmed', 'arrived', 'in_consultation', 'completed'];
+const ACTIVE_STATUSES = ['pending_approval', 'confirmed', 'arrived', 'ready', 'in_consultation', 'completed'];
 
 class BookingError extends Error {
   constructor(code, message) {
@@ -248,7 +251,13 @@ async function setVisitStatus(db, appointmentId, status, { by, reason, now } = {
       status,
       status_history: [...(apt.status_history || []), { status, at, by: actor, ...(reason ? { reason } : {}) }],
     };
-    if (status === 'arrived') {
+    if (status === 'ready') {
+      update.assigned_at = at;
+      update.assigned_by = actor;
+    }
+    if (status === 'arrived' && apt.status === 'ready') {
+      update.assigned_at = null; // sent back to the waiting room; keeps original arrived_at
+    } else if (status === 'arrived') {
       update.arrived_at = at;
       // Checking in a still-pending request implicitly approves it.
       if (apt.status === 'pending_approval') {

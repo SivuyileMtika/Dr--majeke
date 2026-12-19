@@ -64,7 +64,28 @@ export const CONSULT_CSS = `
   .cx-visit { border: 1px solid #f3f4f6; border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; font-size: 12px; cursor: pointer; }
   .cx-visit:hover { background: #f9fafb; }
   .cx-amend { border-left: 3px solid #f59e0b; background: #fffbeb; padding: 8px 10px; border-radius: 0 5px 5px 0; margin-bottom: 8px; font-size: 13px; }
+  .cx-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .cx-qbtn {
+    font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 14px; cursor: pointer;
+    border: 1px solid #d1d5db; background: #fff; color: #374151;
+  }
+  .cx-qbtn:hover { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; }
+  .cx-qbtn.on { border-color: #2563eb; background: #2563eb; color: #fff; }
+  .cx-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+  .cx-add button {
+    font-size: 12px; font-weight: 600; color: #2563eb; background: none; border: 1px dashed #93c5fd;
+    border-radius: 5px; padding: 5px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .cx-add button:hover { background: #eff6ff; }
+  .cx-sec-close { margin-left: auto; background: none; border: none; color: #9ca3af; cursor: pointer; display: flex; padding: 0; }
+  .cx-sec-close:hover { color: #6b7280; }
   .cx-err { font-size: 12px; color: #b91c1c; background: #fee2e2; border-radius: 5px; padding: 8px 10px; margin-bottom: 12px; }
+  @media (max-width: 600px) {
+    .cx-hdr { padding: 12px 16px; gap: 10px; }
+    .cx-hdr .cx-btn { flex: 1; justify-content: center; padding: 8px 12px; }
+    .cx-main { padding: 14px 12px 32px; }
+    .cx-sec { padding: 12px; }
+  }
   @media (max-width: 900px) {
     .cx-body { flex-direction: column; overflow-y: auto; }
     .cx-main { overflow: visible; }
@@ -72,7 +93,7 @@ export const CONSULT_CSS = `
   }
 `;
 
-const EDITABLE = ['vitals', 'presenting_complaint', 'history', 'examination', 'diagnoses', 'plan', 'prescriptions', 'sick_note', 'follow_up'];
+const EDITABLE = ['vitals', 'presenting_complaint', 'notes', 'history', 'examination', 'diagnoses', 'plan', 'prescriptions', 'sick_note', 'follow_up'];
 const pick = c => Object.fromEntries(EDITABLE.map(k => [k, c[k]]));
 
 const VITALS = [
@@ -103,19 +124,38 @@ function demographics(patient) {
   return { age, sex };
 }
 
+const OPTIONAL = [['vitals', 'Vitals'], ['sick_note', 'Sick note'], ['follow_up', 'Follow-up'], ['detail', 'Detailed notes']];
+
+// Local YYYY-MM-DD, `plusDays` from today.
+function isoToday(plusDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + plusDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 const fmtDay = iso => (iso ? new Date(iso).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const fmtDayTime = iso => (iso ? new Date(iso).toLocaleString('en-ZA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
-function Section({ title, icon, children }) {
+function Section({ title, icon, children, onClose }) {
   return (
     <div className="cx-sec">
-      <div className="cx-sec-title">{icon}{title}</div>
+      <div className="cx-sec-title">
+        {icon}{title}
+        {onClose && <button className="cx-sec-close" onClick={onClose} title="Hide"><X size={13} /></button>}
+      </div>
       {children}
     </div>
   );
 }
 
 // ── Diagnoses ───────────────────────────────────────────────────────────
+
+// One-click buttons for the conditions a GP codes most. Anything else goes
+// through the search box below them.
+const COMMON_DX = [
+  ['J06.9', 'URTI'], ['J02.9', 'Pharyngitis'], ['I10', 'Hypertension'], ['E11.9', 'Type 2 diabetes'],
+  ['N39.0', 'UTI'], ['A09.9', 'Gastroenteritis'], ['M54.5', 'Low back pain'], ['R51', 'Headache'],
+];
 
 function DiagnosisPicker({ value, onChange }) {
   const [q, setQ] = useState('');
@@ -135,8 +175,19 @@ function DiagnosisPicker({ value, onChange }) {
     onChange(next);
   };
 
+  const has = code => value.some(d => d.code === code);
   return (
     <div>
+      <div className="cx-quick">
+        {COMMON_DX.map(([code, label]) => (
+          <button key={code} className={`cx-qbtn${has(code) ? ' on' : ''}`} title={code}
+            onClick={() => (has(code)
+              ? remove(value.findIndex(d => d.code === code))
+              : add(searchIcd10(code, 1)[0] || { code, description: label }))}>
+            {label}
+          </button>
+        ))}
+      </div>
       {value.map((d, i) => (
         <div className="cx-row" key={i}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: '#6b7280', width: 70 }}>
@@ -149,7 +200,7 @@ function DiagnosisPicker({ value, onChange }) {
         </div>
       ))}
       <input className="cx-in" value={q} onChange={e => setQ(e.target.value)}
-        placeholder="Search ICD-10 by code or description (e.g. J06 or tonsillitis)…" />
+        placeholder="Other diagnosis: search by name or ICD-10 code…" />
       {q.trim() && (
         <div className="cx-sugg">
           {suggestions.map(s => (
@@ -166,27 +217,32 @@ function DiagnosisPicker({ value, onChange }) {
 }
 
 // ── Prescriptions ───────────────────────────────────────────────────────
-
-const RX_COLS = [['medicine', 'Medicine & strength', 2], ['dose', 'Dose', 1], ['frequency', 'Frequency', 1], ['duration', 'Duration', 1], ['quantity', 'Qty', .6]];
+// One line per medicine, written the way a script is ("Amoxicillin 500mg
+// tds 5 days"). Stored in `medicine`; any separately-stored dose/frequency
+// fields (older records) are shown alongside.
 
 function Prescriptions({ value, onChange }) {
-  const update = (i, k, v) => onChange(value.map((rx, j) => (j === i ? { ...rx, [k]: v } : rx)));
+  const update = (i, v) => onChange(value.map((rx, j) => (j === i ? { ...rx, medicine: v } : rx)));
+  const rows = value.length ? value : [{}];
   return (
     <div>
-      {value.map((rx, i) => (
-        <div key={i} style={{ borderBottom: '1px solid #f3f4f6', paddingBottom: 8, marginBottom: 8 }}>
-          <div className="cx-row" style={{ marginBottom: 6 }}>
-            {RX_COLS.map(([k, label, flex]) => (
-              <input key={k} className="cx-in" style={{ flex, minWidth: 70 }} placeholder={label}
-                value={rx[k] || ''} onChange={e => update(i, k, e.target.value)} />
-            ))}
-            <button className="cx-icon-btn" onClick={() => onChange(value.filter((_, j) => j !== i))} title="Remove"><X size={14} /></button>
+      {rows.map((rx, i) => {
+        const extra = [rx.dose, rx.frequency, rx.duration, rx.quantity && `qty ${rx.quantity}`, rx.instructions].filter(Boolean).join(' · ');
+        return (
+          <div className="cx-row" key={i}>
+            <input className="cx-in" style={{ flex: 1, minWidth: 200 }} value={rx.medicine || ''}
+              placeholder="e.g. Amoxicillin 500mg 1 cap tds 5 days"
+              onChange={e => (value.length ? update(i, e.target.value) : onChange([{ medicine: e.target.value }]))} />
+            {extra && <span style={{ fontSize: 12, color: '#6b7280' }}>{extra}</span>}
+            {value.length > 0 && (
+              <button className="cx-icon-btn" onClick={() => onChange(value.filter((_, j) => j !== i))} title="Remove"><X size={14} /></button>
+            )}
           </div>
-          <input className="cx-in" placeholder="Instructions (optional), e.g. after meals" value={rx.instructions || ''}
-            onChange={e => update(i, 'instructions', e.target.value)} />
-        </div>
-      ))}
-      <button className="cx-btn" onClick={() => onChange([...value, {}])}><Plus size={12} /> Add medicine</button>
+        );
+      })}
+      {value.length > 0 && (
+        <button className="cx-btn" onClick={() => onChange([...value, {}])}><Plus size={12} /> Another medicine</button>
+      )}
     </div>
   );
 }
@@ -227,7 +283,8 @@ function PastVisit({ c }) {
       </div>
       {open && (
         <div style={{ marginTop: 8, color: '#374151', lineHeight: 1.5 }} onClick={e => e.stopPropagation()}>
-          {c.presenting_complaint && <div><strong>Complaint:</strong> {c.presenting_complaint}</div>}
+          {c.presenting_complaint && <div><strong>Reason:</strong> {c.presenting_complaint}</div>}
+          {c.notes && <div><strong>Notes:</strong> {c.notes}</div>}
           {c.examination && <div><strong>Exam:</strong> {c.examination}</div>}
           {c.diagnoses?.length > 1 && <div><strong>Diagnoses:</strong> {c.diagnoses.map(d => [d.code, d.description].filter(Boolean).join(' ')).join('; ')}</div>}
           {c.prescriptions?.length > 0 && <div><strong>Rx:</strong> {c.prescriptions.map(rx => [rx.medicine, rx.dose, rx.frequency, rx.duration].filter(Boolean).join(' ')).join('; ')}</div>}
@@ -250,6 +307,7 @@ export default function ConsultationEditor({ consultationId, onChanged, onClosed
   const [error, setError]       = useState(null);
   const [busy, setBusy]         = useState(false);
   const [amendment, setAmendment] = useState('');
+  const [shown, setShown]       = useState({}); // optional sections opened by the doctor
   const formRef    = useRef(null);
   const versionRef = useRef(0);
 
@@ -317,7 +375,7 @@ export default function ConsultationEditor({ consultationId, onChanged, onClosed
 
   const finalise = async () => {
     if (saveState !== 'saved' && !(await save())) return;
-    if (!window.confirm('Finalise this consultation? It will be locked; later corrections are added as amendments.')) return;
+    if (!window.confirm('Finish this consultation? The note will be locked; later corrections are added as amendments.')) return;
     setBusy(true);
     try {
       const { data } = await clinicalApi('post', `/consultations/${consultationId}/finalise`);
@@ -380,6 +438,20 @@ export default function ConsultationEditor({ consultationId, onChanged, onClosed
   const bmi = v.weight_kg && v.height_cm ? (v.weight_kg / ((v.height_cm / 100) ** 2)).toFixed(1) : null;
   const past = (history?.consultations || []).filter(x => x.id !== c.id);
 
+  // Optional sections stay hidden until the doctor adds them, or until
+  // they already hold something (e.g. reopening a note, a finished note).
+  const hasData = {
+    vitals:    Object.values(v).some(x => x !== null && x !== ''),
+    sick_note: !!(form.sick_note?.from || form.sick_note?.to || form.sick_note?.comment),
+    follow_up: !!(form.follow_up?.date || form.follow_up?.note),
+    detail:    !!(form.history || form.examination || form.plan),
+  };
+  const visible = k => shown[k] || hasData[k];
+  const hide = k => (hasData[k] ? undefined : () => setShown(x => ({ ...x, [k]: false })));
+  const sickDays = form.sick_note?.from === isoToday() && form.sick_note?.to
+    ? Math.round((new Date(form.sick_note.to) - new Date(form.sick_note.from)) / 864e5) + 1
+    : null;
+
   return (
     <div className="cx">
       <div className="cx-hdr">
@@ -394,7 +466,7 @@ export default function ConsultationEditor({ consultationId, onChanged, onClosed
           </div>
         </div>
         {isFinal
-          ? <span className="cx-chip" style={{ background: '#dcfce7', color: '#14532d', display: 'flex', alignItems: 'center', gap: 4 }}><Lock size={11} /> Finalised {fmtDayTime(c.finalised_at)}</span>
+          ? <span className="cx-chip" style={{ background: '#dcfce7', color: '#14532d', display: 'flex', alignItems: 'center', gap: 4 }}><Lock size={11} /> Finished {fmtDayTime(c.finalised_at)}</span>
           : <>
               <span className="cx-save">
                 {saveState === 'saving' && <><Loader2 size={12} className="spinner" /> Saving…</>}
@@ -404,7 +476,7 @@ export default function ConsultationEditor({ consultationId, onChanged, onClosed
               </span>
               <button className="cx-btn danger" disabled={busy} onClick={discard}><Trash2 size={12} /> Discard</button>
               <button className="cx-btn primary" disabled={busy || saveState === 'saving'} onClick={finalise}>
-                {busy ? <Loader2 size={12} className="spinner" /> : <Lock size={12} />} Finalise
+                {busy ? <Loader2 size={12} className="spinner" /> : <Check size={12} />} Finish
               </button>
             </>}
       </div>
@@ -419,71 +491,111 @@ export default function ConsultationEditor({ consultationId, onChanged, onClosed
           )}
 
           <fieldset disabled={isFinal}>
-            <Section title="Vitals" icon={<HeartPulse size={12} />}>
-              <div className="cx-grid">
-                {VITALS.map(([k, label, unit]) => (
-                  <div key={k}>
-                    <label className="cx-lbl">{label} <span style={{ color: '#9ca3af', fontWeight: 400 }}>{unit}</span></label>
-                    <input className="cx-in" type="number" step="any" value={v[k] ?? ''} onChange={e => setVital(k, e.target.value)} />
-                  </div>
-                ))}
-                {bmi && <div><label className="cx-lbl">BMI</label><div style={{ padding: '7px 0', fontWeight: 600 }}>{bmi}</div></div>}
+            <Section title="Consultation" icon={<FileText size={12} />}>
+              <div style={{ marginBottom: 10 }}>
+                <label className="cx-lbl">Reason for visit</label>
+                <input className="cx-in" value={form.presenting_complaint || ''} onChange={e => set('presenting_complaint', e.target.value)} />
               </div>
+              <label className="cx-lbl">Notes</label>
+              <textarea className="cx-in" style={{ minHeight: 110 }} value={form.notes || ''} onChange={e => set('notes', e.target.value)}
+                placeholder="Findings, what you did, advice given…" />
             </Section>
 
-            <Section title="Notes" icon={<FileText size={12} />}>
-              {[['presenting_complaint', 'Presenting complaint'], ['history', 'History'], ['examination', 'Examination']].map(([k, label]) => (
-                <div key={k} style={{ marginBottom: 10 }}>
-                  <label className="cx-lbl">{label}</label>
-                  <textarea className="cx-in" value={form[k] || ''} onChange={e => set(k, e.target.value)} />
-                </div>
-              ))}
-            </Section>
-
-            <Section title="Diagnosis (ICD-10)" icon={<Stethoscope size={12} />}>
+            <Section title="Diagnosis" icon={<Stethoscope size={12} />}>
               <DiagnosisPicker value={form.diagnoses || []} onChange={d => set('diagnoses', d)} />
             </Section>
 
-            <Section title="Plan" icon={<FileText size={12} />}>
-              <textarea className="cx-in" value={form.plan || ''} onChange={e => set('plan', e.target.value)}
-                placeholder="Management, advice, referrals, investigations…" />
-            </Section>
-
-            <Section title="Prescription" icon={<Pill size={12} />}>
+            <Section title="Medicine" icon={<Pill size={12} />}>
               <Prescriptions value={form.prescriptions || []} onChange={rx => set('prescriptions', rx)} />
             </Section>
 
-            <Section title="Sick note & follow-up" icon={<CalendarDays size={12} />}>
-              <div className="cx-row">
-                <div style={{ flex: 1, minWidth: 130 }}>
-                  <label className="cx-lbl">Off work from</label>
-                  <input className="cx-in" type="date" value={form.sick_note?.from || ''}
-                    onChange={e => set('sick_note', { ...form.sick_note, from: e.target.value })} />
+            {visible('vitals') && (
+              <Section title="Vitals" icon={<HeartPulse size={12} />} onClose={hide('vitals')}>
+                <div className="cx-grid">
+                  {VITALS.map(([k, label, unit]) => (
+                    <div key={k}>
+                      <label className="cx-lbl">{label} <span style={{ color: '#9ca3af', fontWeight: 400 }}>{unit}</span></label>
+                      <input className="cx-in" type="number" step="any" value={v[k] ?? ''} onChange={e => setVital(k, e.target.value)} />
+                    </div>
+                  ))}
+                  {bmi && <div><label className="cx-lbl">BMI</label><div style={{ padding: '7px 0', fontWeight: 600 }}>{bmi}</div></div>}
                 </div>
-                <div style={{ flex: 1, minWidth: 130 }}>
-                  <label className="cx-lbl">Until (inclusive)</label>
-                  <input className="cx-in" type="date" value={form.sick_note?.to || ''}
-                    onChange={e => set('sick_note', { ...form.sick_note, to: e.target.value })} />
+              </Section>
+            )}
+
+            {visible('sick_note') && (
+              <Section title="Sick note" icon={<CalendarDays size={12} />} onClose={hide('sick_note')}>
+                <div className="cx-quick">
+                  {[1, 2, 3, 5, 7].map(n => (
+                    <button key={n} className={`cx-qbtn${sickDays === n ? ' on' : ''}`}
+                      onClick={() => set('sick_note', { ...form.sick_note, from: isoToday(), to: isoToday(n - 1) })}>
+                      {n} day{n > 1 ? 's' : ''}
+                    </button>
+                  ))}
                 </div>
-                <div style={{ flex: 2, minWidth: 180 }}>
-                  <label className="cx-lbl">Sick note comment</label>
-                  <input className="cx-in" value={form.sick_note?.comment || ''}
-                    onChange={e => set('sick_note', { ...form.sick_note, comment: e.target.value })} />
+                <div className="cx-row">
+                  <div style={{ flex: 1, minWidth: 130 }}>
+                    <label className="cx-lbl">From</label>
+                    <input className="cx-in" type="date" value={form.sick_note?.from || ''}
+                      onChange={e => set('sick_note', { ...form.sick_note, from: e.target.value })} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 130 }}>
+                    <label className="cx-lbl">Until (inclusive)</label>
+                    <input className="cx-in" type="date" value={form.sick_note?.to || ''}
+                      onChange={e => set('sick_note', { ...form.sick_note, to: e.target.value })} />
+                  </div>
+                  <div style={{ flex: 2, minWidth: 180 }}>
+                    <label className="cx-lbl">Comment <span style={{ color: '#9ca3af', fontWeight: 400 }}>(optional)</span></label>
+                    <input className="cx-in" value={form.sick_note?.comment || ''}
+                      onChange={e => set('sick_note', { ...form.sick_note, comment: e.target.value })} />
+                  </div>
                 </div>
+              </Section>
+            )}
+
+            {visible('follow_up') && (
+              <Section title="Follow-up" icon={<CalendarDays size={12} />} onClose={hide('follow_up')}>
+                <div className="cx-quick">
+                  {[['1 week', 7], ['2 weeks', 14], ['1 month', 30], ['3 months', 91]].map(([label, days]) => (
+                    <button key={label} className={`cx-qbtn${form.follow_up?.date === isoToday(days) ? ' on' : ''}`}
+                      onClick={() => set('follow_up', { ...form.follow_up, date: isoToday(days) })}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="cx-row">
+                  <div style={{ flex: 1, minWidth: 130 }}>
+                    <label className="cx-lbl">Date</label>
+                    <input className="cx-in" type="date" value={form.follow_up?.date || ''}
+                      onChange={e => set('follow_up', { ...form.follow_up, date: e.target.value })} />
+                  </div>
+                  <div style={{ flex: 3, minWidth: 180 }}>
+                    <label className="cx-lbl">Note <span style={{ color: '#9ca3af', fontWeight: 400 }}>(optional)</span></label>
+                    <input className="cx-in" value={form.follow_up?.note || ''}
+                      onChange={e => set('follow_up', { ...form.follow_up, note: e.target.value })} />
+                  </div>
+                </div>
+              </Section>
+            )}
+
+            {visible('detail') && (
+              <Section title="Detailed notes" icon={<FileText size={12} />} onClose={hide('detail')}>
+                {[['history', 'History'], ['examination', 'Examination'], ['plan', 'Plan']].map(([k, label]) => (
+                  <div key={k} style={{ marginBottom: 10 }}>
+                    <label className="cx-lbl">{label}</label>
+                    <textarea className="cx-in" value={form[k] || ''} onChange={e => set(k, e.target.value)} />
+                  </div>
+                ))}
+              </Section>
+            )}
+
+            {!isFinal && OPTIONAL.some(([k]) => !visible(k)) && (
+              <div className="cx-add">
+                {OPTIONAL.filter(([k]) => !visible(k)).map(([k, label]) => (
+                  <button key={k} onClick={() => setShown(x => ({ ...x, [k]: true }))}><Plus size={12} /> {label}</button>
+                ))}
               </div>
-              <div className="cx-row">
-                <div style={{ flex: 1, minWidth: 130 }}>
-                  <label className="cx-lbl">Follow-up date</label>
-                  <input className="cx-in" type="date" value={form.follow_up?.date || ''}
-                    onChange={e => set('follow_up', { ...form.follow_up, date: e.target.value })} />
-                </div>
-                <div style={{ flex: 3, minWidth: 180 }}>
-                  <label className="cx-lbl">Follow-up note</label>
-                  <input className="cx-in" value={form.follow_up?.note || ''}
-                    onChange={e => set('follow_up', { ...form.follow_up, note: e.target.value })} />
-                </div>
-              </div>
-            </Section>
+            )}
           </fieldset>
 
           {isFinal && (

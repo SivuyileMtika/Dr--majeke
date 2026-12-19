@@ -3,7 +3,7 @@ import { X, User, Mail, Phone, Lock, Eye, EyeOff, Loader } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LoginCredentials, RegisterData } from '../types/auth';
 
-interface AuthModalProps {
+interface Auth0z0ModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialMode?: 'login' | 'register';

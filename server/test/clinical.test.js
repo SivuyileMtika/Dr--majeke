@@ -13,11 +13,13 @@ const { createClinicalRouter } = require('../modules/clinical/router');
 
 const doctor = { uid: 'u-doc', name: 'doctor@clinic.co.za', roles: ['doctor'] };
 
-async function arrivedPatient(db, phone = '0821234567', name = 'Sipho Mtika') {
+// A walk-in that reception has checked in and sent to the doctor.
+async function readyPatient(db, phone = '0821234567', name = 'Sipho Mtika') {
   const patient = await identity.getOrCreatePatientByPhone(db, phone, { name });
   const apt = await booking.createWalkIn(db, {
     phone: patient.phone, patientId: patient.id, patientName: name, reasonForVisit: 'Sore throat',
   });
+  await booking.setVisitStatus(db, apt.id, 'ready', { by: 'reception' });
   return { patient, apt };
 }
 
@@ -37,7 +39,7 @@ test('cleanDiagnoses validates ICD-10 codes and keeps exactly one primary', () =
 
 test('starting a consultation moves the visit to in_consultation, and starting again resumes the same one', async () => {
   const db = createFakeFirestore();
-  const { patient, apt } = await arrivedPatient(db);
+  const { patient, apt } = await readyPatient(db);
 
   const c = await clinical.startConsultation(db, { appointmentId: apt.id, doctor });
   assert.equal(c.status, 'draft');
@@ -55,18 +57,17 @@ test('starting a consultation moves the visit to in_consultation, and starting a
   assert.deepEqual(await auditActions(db), ['consultation.start']);
 });
 
-test('starting for a patient with no appointment creates a walk-in visit first', async () => {
+test('the doctor can only start patients reception has sent through', async () => {
   const db = createFakeFirestore();
-  const patient = await identity.getOrCreatePatientByPhone(db, '0821234567', { name: 'Ad Hoc' });
-  const c = await clinical.startConsultation(db, { patientId: patient.id, doctor });
-  const apt = await aptStatus(db, c.appointment_id);
-  assert.equal(apt.walk_in, true);
-  assert.equal(apt.status, 'in_consultation');
+  const patient = await identity.getOrCreatePatientByPhone(db, '0821234567', { name: 'Waiting' });
+  const apt = await booking.createWalkIn(db, { phone: patient.phone, patientId: patient.id, patientName: 'Waiting' });
+  await assert.rejects(clinical.startConsultation(db, { appointmentId: apt.id, doctor }), err => /not sent this patient/.test(err.message));
+  await assert.rejects(clinical.startConsultation(db, { doctor }), err => err.code === 'INVALID_INPUT');
 });
 
 test('an old appointment without patient_id gets one resolved when the consultation starts', async () => {
   const db = createFakeFirestore();
-  await db.collection('appointments').doc('old').set({ phone: '27831234567', patient_name: 'Legacy', status: 'confirmed', date: '2026-10-12', time: '09:00' });
+  await db.collection('appointments').doc('old').set({ phone: '27831234567', patient_name: 'Legacy', status: 'ready', date: '2026-10-12', time: '09:00' });
   const c = await clinical.startConsultation(db, { appointmentId: 'old', doctor });
   assert.ok(c.patient_id);
   assert.equal((await aptStatus(db, 'old')).patient_id, c.patient_id);
@@ -74,25 +75,27 @@ test('an old appointment without patient_id gets one resolved when the consultat
 
 test('cannot start a consultation for a cancelled or rejected visit', async () => {
   const db = createFakeFirestore();
-  const { apt } = await arrivedPatient(db);
+  const { apt } = await readyPatient(db);
   await booking.setVisitStatus(db, apt.id, 'cancelled');
   await assert.rejects(clinical.startConsultation(db, { appointmentId: apt.id, doctor }), err => err.code === 'INVALID_STATE');
 });
 
 test('draft updates are sanitised: unknown fields ignored, vitals numeric, prescriptions need a medicine', async () => {
   const db = createFakeFirestore();
-  const { apt } = await arrivedPatient(db);
+  const { apt } = await readyPatient(db);
   const c = await clinical.startConsultation(db, { appointmentId: apt.id, doctor });
 
   const updated = await clinical.updateConsultation(db, c.id, {
     vitals: { bp_systolic: '128', bp_diastolic: 82, temperature: 'abc' },
     examination: '  Inflamed tonsils  ',
+    notes: ' Sore throat 3 days, no cough. Tonsils inflamed. ',
     prescriptions: [{ medicine: 'Amoxicillin 500mg', dose: '1 cap', frequency: 'tds', duration: '5 days' }, { dose: 'orphan' }],
     status: 'final', patient_id: 'P-999999', amendments: ['sneaky'],
   });
   assert.equal(updated.vitals.bp_systolic, 128);
   assert.equal(updated.vitals.temperature, null);
   assert.equal(updated.examination, 'Inflamed tonsils');
+  assert.equal(updated.notes, 'Sore throat 3 days, no cough. Tonsils inflamed.');
   assert.equal(updated.prescriptions.length, 1);
   assert.equal(updated.status, 'draft');
   assert.notEqual(updated.patient_id, 'P-999999');
@@ -106,7 +109,7 @@ test('draft updates are sanitised: unknown fields ignored, vitals numeric, presc
 
 test('finalise requires a diagnosis, completes the visit, then locks the note to amendments only', async () => {
   const db = createFakeFirestore();
-  const { apt } = await arrivedPatient(db);
+  const { apt } = await readyPatient(db);
   const c = await clinical.startConsultation(db, { appointmentId: apt.id, doctor });
 
   await assert.rejects(clinical.finaliseConsultation(db, c.id, { doctor }), err => err.code === 'INVALID_INPUT');
@@ -130,23 +133,24 @@ test('finalise requires a diagnosis, completes the visit, then locks the note to
   assert.deepEqual(await auditActions(db), ['consultation.start', 'consultation.finalise', 'consultation.amend']);
 });
 
-test('discarding a draft deletes it and returns the patient to the waiting room', async () => {
+test("discarding a draft deletes it and puts the patient back on the doctor's list", async () => {
   const db = createFakeFirestore();
-  const { apt } = await arrivedPatient(db);
+  const { apt } = await readyPatient(db);
   const c = await clinical.startConsultation(db, { appointmentId: apt.id, doctor });
   await assert.rejects(clinical.addAmendment(db, c.id, 'x', { doctor }), err => err.code === 'INVALID_STATE');
   await clinical.discardConsultation(db, c.id, { doctor });
   await assert.rejects(clinical.getConsultation(db, c.id), err => err.code === 'NOT_FOUND');
   const after = await aptStatus(db, apt.id);
-  assert.equal(after.status, 'arrived');
+  assert.equal(after.status, 'ready');
   assert.equal(after.consultation_id, null);
 });
 
 test('patient history returns profile + consultations newest first, without credentials, and is audited', async () => {
   const db = createFakeFirestore();
-  const { patient, apt } = await arrivedPatient(db);
+  const { patient, apt } = await readyPatient(db);
   const first = await clinical.startConsultation(db, { appointmentId: apt.id, doctor, now: new Date('2026-10-01T08:00:00Z') });
-  const second = await clinical.startConsultation(db, { patientId: patient.id, doctor, now: new Date('2026-10-10T08:00:00Z') });
+  const { apt: apt2 } = await readyPatient(db);
+  const second = await clinical.startConsultation(db, { appointmentId: apt2.id, doctor, now: new Date('2026-10-10T08:00:00Z') });
 
   await clinical.updateClinicalProfile(db, patient.id, { allergies: ['Penicillin', '  '], chronic_conditions: ['Hypertension'] }, { doctor });
   const h = await clinical.getPatientHistory(db, patient.id, { doctor });
@@ -184,7 +188,7 @@ const call = (method, path, token, body) => fetch(`${baseUrl}${path}`, {
 });
 
 test('clinical API: front desk and the machine token are refused; doctor runs a full consultation', async () => {
-  const { apt } = await arrivedPatient(httpDb);
+  const { apt } = await readyPatient(httpDb);
   assert.equal((await call('POST', '/api/v1/clinical/consultations', 'admin-token', { appointment_id: apt.id })).status, 403);
   assert.equal((await call('POST', '/api/v1/clinical/consultations', 'machine-token', { appointment_id: apt.id })).status, 401);
 

@@ -5,6 +5,8 @@ import { auth } from './firebase';
 import DoctorDashboard from './pages/DoctorDashboard';
 import DoctorWorkspace from './pages/DoctorWorkspace';
 import Login from './pages/Login';
+import { DEMO, getDemoRole, setDemoRole } from './demo';
+import AppHeader from './components/AppHeader';
 
 // The dashboard role comes from the account's custom claims (assigned with
 // server/scripts/set-staff-role.js). The server and Firestore rules enforce
@@ -19,13 +21,21 @@ async function roleOf(user) {
 function App() {
   const [user, setUser] = useState(undefined); // undefined = still checking, null = signed out
   const [role, setRole] = useState(undefined); // undefined = still checking, null = no staff role
-  const [doctorTab, setDoctorTab] = useState('consultations');
 
-  useEffect(() => onAuthStateChanged(auth, async u => {
-    setRole(undefined);
-    setUser(u);
-    if (u) setRole(await roleOf(u).catch(() => null));
-  }), []);
+  useEffect(() => {
+    if (DEMO) {
+      setUser({ email: 'Demo · sample data' });
+      setRole(getDemoRole());
+      return undefined;
+    }
+    return onAuthStateChanged(auth, async u => {
+      setRole(undefined);
+      setUser(u);
+      if (u) setRole(await roleOf(u).catch(() => null));
+    });
+  }, []);
+
+  const switchDemoRole = r => { setDemoRole(r); setRole(r); };
 
   if (user === undefined || (user && role === undefined)) {
     return <div className="p-4 text-center">Loading…</div>;
@@ -36,22 +46,17 @@ function App() {
   }
 
   const topBar = (
-    <div className="d-flex align-items-center p-2 border-bottom bg-white">
-      {role === 'doctor' && (
-        <div className="btn-group btn-group-sm me-auto">
-          <button className={`btn ${doctorTab === 'consultations' ? 'btn-dark' : 'btn-outline-secondary'}`} onClick={() => setDoctorTab('consultations')}>
-            Consultations
-          </button>
-          <button className={`btn ${doctorTab === 'appointments' ? 'btn-dark' : 'btn-outline-secondary'}`} onClick={() => setDoctorTab('appointments')}>
-            Appointments
-          </button>
+    <AppHeader role={role}>
+      <span className="ah-muted">{user.email}</span>
+      {DEMO ? (
+        <div className="ah-tabs" style={{ marginLeft: 0 }} title="Demo only: switch roles">
+          <button className={`ah-tab${role === 'admin' ? ' active' : ''}`} onClick={() => switchDemoRole('admin')}>Reception</button>
+          <button className={`ah-tab${role === 'doctor' ? ' active' : ''}`} onClick={() => switchDemoRole('doctor')}>Doctor</button>
         </div>
+      ) : (
+        <button className="ah-btn" onClick={() => signOut(auth)}>Log out</button>
       )}
-      <span className="text-muted small me-3 ms-auto align-self-center">{user.email}</span>
-      <button className="btn btn-sm btn-outline-secondary" onClick={() => signOut(auth)}>
-        Log out
-      </button>
-    </div>
+    </AppHeader>
   );
 
   if (!role) {
@@ -66,12 +71,13 @@ function App() {
   }
 
   return (
-    <>
+    <div className="app-shell">
       {topBar}
-      {role === 'doctor' && doctorTab === 'consultations'
-        ? <DoctorWorkspace />
-        : <DoctorDashboard role={role} />}
-    </>
+      <div className="app-page">
+        {/* The doctor only runs consultations; appointments are reception's. */}
+        {role === 'doctor' ? <DoctorWorkspace /> : <DoctorDashboard role={role} />}
+      </div>
+    </div>
   );
 }
 

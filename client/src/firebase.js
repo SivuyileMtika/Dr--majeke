@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
+import { DEMO } from './demo';
 
 const firebaseConfig = {
   apiKey:            process.env.REACT_APP_FIREBASE_API_KEY,
@@ -11,7 +12,9 @@ const firebaseConfig = {
   appId:             process.env.REACT_APP_FIREBASE_APP_ID,
 };
 
-const app = initializeApp(firebaseConfig);
+// Demo mode never talks to Firebase, but the SDK still wants a config to
+// initialise; placeholders keep it from throwing.
+const app = initializeApp(DEMO ? { apiKey: 'demo', projectId: 'demo', appId: 'demo' } : firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 export default app;

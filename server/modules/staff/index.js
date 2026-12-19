@@ -12,6 +12,9 @@
 const express = require('express');
 const identity = require('../identity');
 const booking = require('../booking');
+// Same rules the WhatsApp booking flow applies, so a patient registered at
+// the desk ends up with the same details as one who booked on WhatsApp.
+const { isValidSAID, isValidPassport, isValidMembershipNumber } = require('../../services/messageRouter');
 
 // Staff-facing patient shape — never the password hash or search index.
 function staffPatient(patient) {
@@ -33,28 +36,63 @@ function sendError(res, err, label) {
   return res.status(500).json({ success: false, error: 'Server error' });
 }
 
-// Loads the patient for a booking/walk-in, applying any details staff
-// supplied with it. A name is required — WhatsApp-first patients can have
-// none on file yet, so staff fill it in here. Medical aid details given at
-// booking time overwrite the stored ones (they're the most recent).
+const invalid = message => new identity.IdentityError('INVALID_INPUT', message);
+
+// SA ID (13 digits, checksum-validated) or a passport number, exactly as
+// WhatsApp's id_number step accepts. Returns the normalised value.
+function cleanIdNumber(value) {
+  const v = String(value || '').trim().replace(/\s/g, '');
+  if (/^\d+$/.test(v)) {
+    if (!isValidSAID(v)) throw invalid("That doesn't look like a valid South African ID number");
+    return v;
+  }
+  if (!isValidPassport(v)) throw invalid('Enter a valid SA ID number, or a passport number (6-9 letters/numbers)');
+  return v.toUpperCase();
+}
+
+// Loads the patient for a booking/walk-in and checks the visit carries
+// everything the WhatsApp flow collects: payment method (and, for medical
+// aid, scheme + membership number), full name, ID/passport number and
+// reason for visit. Details given here are saved to the patient's profile
+// (most recent wins), so the next visit is prefilled.
 async function resolvePatientForVisit(db, body) {
-  if (!body.patient_id) throw new identity.IdentityError('INVALID_INPUT', 'patient_id is required');
+  if (!body.patient_id) throw invalid('patient_id is required');
   let patient = await identity.getPatientById(db, body.patient_id);
   if (!patient) throw new identity.IdentityError('NOT_FOUND', 'Patient not found');
 
+  if (body.payment_method !== 'cash' && body.payment_method !== 'medical_aid') {
+    throw invalid('Choose how the patient is paying: cash or medical aid');
+  }
+
   const updates = {};
-  if (body.patient_name && body.patient_name.trim() && body.patient_name.trim() !== patient.name) {
-    updates.name = body.patient_name;
+  const name = (body.patient_name || '').trim();
+  if (name && name !== patient.name) {
+    if (name.length < 2 || name.length > 100) throw invalid("Enter the patient's full name");
+    updates.name = name;
   }
+  if (!name && !patient.name) throw new identity.IdentityError('INVALID_NAME', "This patient has no name on file — enter the patient's name");
+
+  const idNumber = body.id_number ? cleanIdNumber(body.id_number) : patient.id_number;
+  if (!idNumber) throw invalid("Enter the patient's SA ID or passport number");
+  if (idNumber !== patient.id_number) updates.id_number = idNumber;
+
   if (body.payment_method === 'medical_aid') {
-    for (const key of ['medical_aid', 'medical_plan', 'membership_number']) {
-      if (body[key]) updates[key] = body[key];
+    const aid = (body.medical_aid || '').trim();
+    const member = (body.membership_number || '').trim();
+    if (aid.length < 2) throw invalid('Choose or type the medical aid');
+    if (!isValidMembershipNumber(member)) {
+      throw invalid('Enter a valid membership number (4-15 letters/numbers, at least one digit)');
     }
+    Object.assign(updates, { medical_aid: aid, medical_plan: (body.medical_plan || '').trim() || null, membership_number: member });
   }
+
+  if (!body.reason_for_visit || body.reason_for_visit.trim().length < 2) {
+    throw invalid('Enter the reason for the visit');
+  }
+
   if (Object.keys(updates).length > 0) {
     patient = await identity.updatePatientProfile(db, patient.id, updates);
   }
-  if (!patient.name) throw new identity.IdentityError('INVALID_NAME', "This patient has no name on file — enter the patient's name");
   return patient;
 }
 
@@ -64,7 +102,7 @@ function visitFields(body, patient) {
     phone:            patient.phone,
     patientId:        patient.id,
     patientName:      patient.name,
-    reasonForVisit:   body.reason_for_visit || null,
+    reasonForVisit:   body.reason_for_visit.trim(),
     paymentMethod:    medicalAid ? 'medical_aid' : 'cash',
     medicalAid:       medicalAid ? (body.medical_aid || patient.medical_aid || null) : null,
     medicalPlan:      medicalAid ? (body.medical_plan || patient.medical_plan || null) : null,
@@ -95,6 +133,7 @@ function createStaffRouter(db) {
       if (!name || !name.trim() || !phone) {
         return res.status(400).json({ success: false, error: 'name and phone are required' });
       }
+      if (req.body.id_number) req.body.id_number = cleanIdNumber(req.body.id_number);
       const existingPatient = await identity.findPatientByPhone(db, phone);
       let patient = existingPatient
         || await identity.getOrCreatePatientByPhone(db, phone, { name: name.trim(), source: 'front_desk' });

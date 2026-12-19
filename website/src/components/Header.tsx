@@ -23,12 +23,12 @@ const Header: React.FC<HeaderProps> = ({ isAuthenticated, user, onSignIn, onSign
           <a href="#home" className="flex items-center gap-3" onClick={closeMenu}>
             <img
               src={logoUrl}
-              alt="Dr. S Mtika Logo"
+              alt="Dr. SG Majeke Logo"
               className="h-8 w-8 md:h-10 md:w-10 rounded-full object-cover flex-shrink-0"
             />
             <div className="leading-none overflow-hidden">
               <div className="text-sm font-bold text-orange-700 truncate max-w-[8rem] sm:max-w-xs">
-                Dr. S Mtika
+                Dr. SG Majeke
               </div>
               <div className="text-xs text-black truncate max-w-[8rem] sm:max-w-xs text-[10px]">
                 General Practitioner

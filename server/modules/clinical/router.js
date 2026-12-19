@@ -20,12 +20,11 @@ function createClinicalRouter(db) {
   const router = express.Router();
   const ctx = req => ({ doctor: req.staff });
 
-  // { appointment_id } to start from the queue, or { patient_id } for a
-  // patient who never went through reception.
+  // { appointment_id } of a patient reception has sent through (`ready`).
   router.post('/consultations', async (req, res) => {
     try {
-      const { appointment_id, patient_id } = req.body || {};
-      const c = await clinical.startConsultation(db, { appointmentId: appointment_id, patientId: patient_id, ...ctx(req) });
+      const { appointment_id } = req.body || {};
+      const c = await clinical.startConsultation(db, { appointmentId: appointment_id, ...ctx(req) });
       res.json({ success: true, data: c });
     } catch (err) {
       sendError(res, err, 'start consultation');

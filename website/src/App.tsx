@@ -224,7 +224,7 @@ function AppContent() {
               Passionate About Medicine.<br /><span className="bg-gradient-to-r from-orange-500 to-amber-600 bg-clip-text text-transparent">Compassionate About People</span>
             </h2>
             <p className="text-sm md:text-xl lg:text-2xl text-gray-900 font-medium drop-shadow mb-6 md:mb-12 max-w-4xl mx-auto leading-relaxed">
-              Experience compassionate, comprehensive healthcare with Dr. S Mtika.
+              Experience compassionate, comprehensive healthcare with Dr. SG Majeke.
               Your trusted family doctor providing personalized care for all ages.
             </p>
             <div className="flex flex-row gap-3 md:gap-6 justify-center items-center">
@@ -312,7 +312,7 @@ function AppContent() {
           <div className="text-center mb-12">
             <h3 className="text-2xl md:text-4xl lg:text-5xl font-bold text-gray-900 mb-6">Book Your Consultation</h3>
             <p className="text-lg md:text-xl lg:text-2xl text-gray-600 max-w-3xl mx-auto">
-              Schedule your appointment with Dr. S Mtika — easy, fast, and convenient
+              Schedule your appointment with Dr. SG Majeke — easy, fast, and convenient
             </p>
           </div>
 
@@ -704,7 +704,7 @@ function AppContent() {
           <div className="text-center mb-10">
             <h3 className="text-2xl md:text-4xl lg:text-5xl font-bold text-gray-900 mb-4">Get In Touch</h3>
             <p className="text-lg md:text-xl text-gray-600 max-w-2xl mx-auto">
-              Contact Dr. S Mtika's practice for any questions or emergency consultations
+              Contact Dr. SG Majeke's practice for any questions or emergency consultations
             </p>
           </div>
 
@@ -756,7 +756,7 @@ function AppContent() {
             <div className="flex items-center gap-3">
               <img src={logoUrl} alt="Logo" className="h-12 w-12 object-contain" />
               <div>
-                <h5 className="font-bold text-white">Dr. S Mtika</h5>
+                <h5 className="font-bold text-white">Dr. SG Majeke</h5>
                 <p className="text-orange-400 text-xs">General Practitioner</p>
                 <p className="text-gray-500 text-xs">MBChB, Family Medicine</p>
               </div>
@@ -798,7 +798,7 @@ function AppContent() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="text-gray-500 text-xs">&copy; 2025 Dr. S Mtika General Practice. All rights reserved.</p>
+          <p className="text-gray-500 text-xs">&copy; 2025 Dr. SG Majeke General Practice. All rights reserved.</p>
           <p className="text-gray-600 text-xs">Built with care for the community.</p>
         </div>
       </footer>

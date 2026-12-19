@@ -1,13 +1,12 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { subscribeAppointments } from '../appointmentsFeed';
 import { getAuthHeader } from '../authHeader';
 import axios from 'axios';
 import {
-  Check, X, Clock, Phone, CreditCard, Stethoscope,
+  Check, X, Clock, Phone, CreditCard,
   AlertCircle, CalendarDays, User, MessageCircle, Globe,
   Loader2, Search, List, ChevronLeft, ChevronRight, Mail,
-  FileText, Hash, ShieldCheck, UserCheck, UserX, Ban, Footprints, Plus, Users,
+  FileText, Hash, ShieldCheck, UserCheck, UserX, Ban, Footprints, Plus, Users, Stethoscope,
 } from 'lucide-react';
 import { NewVisitModal, CancelVisitModal, TodayQueue } from '../components/FrontDesk';
 import { staffApi } from '../api';
@@ -42,6 +41,7 @@ const STATUS = {
   confirmed:        { label: 'Confirmed',   color: '#14532d', bg: '#dcfce7' },
   rejected:         { label: 'Rejected',    color: '#7f1d1d', bg: '#fee2e2' },
   arrived:          { label: 'Arrived',     color: '#6d28d9', bg: '#ede9fe' },
+  ready:            { label: 'Sent to doctor', color: '#1d4ed8', bg: '#dbeafe' },
   in_consultation:  { label: 'With doctor', color: '#1d4ed8', bg: '#dbeafe' },
   completed:        { label: 'Seen',        color: '#14532d', bg: '#dcfce7' },
   no_show:          { label: 'No-show',     color: '#7f1d1d', bg: '#fee2e2' },
@@ -79,21 +79,8 @@ const CSS = `
     background: #f3f4f6; color: #111827;
     height: 100vh; overflow: hidden;
   }
-  .wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-
-  /* Header */
-  .hdr {
-    background: #fff; border-bottom: 1px solid #e5e7eb;
-    padding: 0 24px; height: 52px; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  }
-  .hdr-brand { display: flex; align-items: center; gap: 9px; }
-  .hdr-icon  { color: #2563eb; flex-shrink: 0; }
-  .hdr-name  { font-weight: 700; font-size: 15px; color: #111827; }
-  .hdr-sep   { color: #d1d5db; margin: 0 2px; }
-  .hdr-sub   { color: #9ca3af; font-size: 13px; }
-  .hdr-right { display: flex; align-items: center; gap: 10px; }
-  .hdr-date  { font-size: 13px; color: #6b7280; }
+  /* Fills .app-page under the shared AppHeader. */
+  .wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 
   .ap-btn {
     display: flex; align-items: center; gap: 6px;
@@ -187,7 +174,7 @@ const CSS = `
   .fd-btn:hover { background: #1d4ed8; }
   .fd-btn.ghost { background: #fff; color: #2563eb; }
   .fd-btn.ghost:hover { background: #eff6ff; }
-  .role-tag { font-size: 11px; font-weight: 600; color: #6b7280; background: #f3f4f6; border-radius: 4px; padding: 2px 8px; }
+  .fd-actions { display: flex; align-items: center; gap: 8px; }
   .status-badge {
     display: inline-flex; align-items: center;
     font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 4px; white-space: nowrap;
@@ -412,10 +399,14 @@ const CSS = `
     .tbl-wrap { display: none; }
     .mobile-list { display: block !important; }
     .det-pane, .day-panel { width: 100%; border-left: none; }
-    .hdr-sub, .hdr-sep, .hdr-date, .role-tag { display: none; }
-    .fd-btn .fd-label { display: none; }
-    .hdr { padding: 0 16px; }
-    .toolbar { padding: 8px 14px; }
+    /* Toolbar stacks into full-width rows: search, filters, views, actions. */
+    .toolbar { padding: 10px 12px; gap: 8px; }
+    .search-wrap { flex: 1 1 100%; max-width: none; }
+    .filter-pills { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+    .view-toggle { flex: 1 1 100%; margin-left: 0; }
+    .view-btn { flex: 1; justify-content: center; padding: 7px 8px; }
+    .fd-actions { flex: 1 1 100%; }
+    .fd-actions > button { flex: 1; justify-content: center; padding: 7px 8px; }
     .cal-dow { font-size: 10px; padding: 6px 4px; }
     .cal-cell { min-height: 70px; padding: 5px 4px; }
     .cell-apt { display: none; }
@@ -626,9 +617,15 @@ function DetailPane({ apt, loading, canManage, onApprove, onReject, onStatus, on
           )}
 
         </div>
-        {canManage && (apt.status === 'confirmed' || apt.status === 'pending_approval' || apt.status === 'arrived') && (
+        {canManage && ['confirmed', 'pending_approval', 'arrived', 'ready'].includes(apt.status) && (
           <div className="det-actions">
-            {apt.status !== 'arrived' && (
+            {apt.status === 'arrived' && (
+              <button className="btn-a" style={{ flex: 1 }} disabled={loading}
+                onClick={() => { onStatus('ready'); onClose(); }}>
+                <Stethoscope size={13} /> Send to doctor
+              </button>
+            )}
+            {(apt.status === 'confirmed' || apt.status === 'pending_approval') && (
               <>
                 <button className="btn-a" style={{ flex: 1, background: '#6d28d9' }} disabled={loading}
                   onClick={() => { onStatus('arrived'); onClose(); }}>
@@ -859,9 +856,8 @@ export default function DoctorDashboard({ role }) {
   }, [appointments, autoPilot, canManage]);
 
   useEffect(() => {
-    const q = query(collection(db, 'appointments'), orderBy('created_at', 'desc'));
-    return onSnapshot(q,
-      snap => { setAppointments(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false); },
+    return subscribeAppointments({},
+      list => { setAppointments(list); setLoading(false); },
       ()   => { setError('Failed to load appointments'); setLoading(false); }
     );
   }, []);
@@ -887,7 +883,7 @@ export default function DoctorDashboard({ role }) {
 
   const startReject = apt => setRejectTarget(apt);
 
-  const STATUS_BANNERS = { arrived: 'Checked in', no_show: 'Marked as no-show', cancelled: 'Visit cancelled' };
+  const STATUS_BANNERS = { arrived: 'Checked in', ready: 'Sent to the doctor', no_show: 'Marked as no-show', cancelled: 'Visit cancelled' };
 
   // Front-desk status change (arrived / no_show / cancelled). The table and
   // queue update on their own via the Firestore snapshot listener.
@@ -919,7 +915,6 @@ export default function DoctorDashboard({ role }) {
       return (a.patient_name || '').toLowerCase().includes(q) || (a.phone || '').includes(q);
     });
 
-  const todayFull = new Date().toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
   if (loading) return (
     <>
@@ -944,33 +939,6 @@ export default function DoctorDashboard({ role }) {
       <style>{CSS}</style>
 
       <div className="wrap">
-
-        {/* Header */}
-        <header className="hdr">
-          <div className="hdr-brand">
-            <Stethoscope size={18} className="hdr-icon" />
-            <span className="hdr-name">Dr. SG Majeke</span>
-            <span className="hdr-sep">·</span>
-            <span className="hdr-sub">General Practitioner</span>
-          </div>
-          <div className="hdr-right">
-            {role && <span className="role-tag">{role === 'doctor' ? 'Doctor' : 'Front desk'}</span>}
-            <span className="hdr-date">{todayFull}</span>
-            {canManage && <>
-            <button className="fd-btn ghost" onClick={() => setVisitModal('walkin')} title="Add walk-in">
-              <Footprints size={13} /><span className="fd-label">Walk-in</span>
-            </button>
-            <button className="fd-btn" onClick={() => setVisitModal('booking')} title="New booking">
-              <Plus size={13} /><span className="fd-label">New booking</span>
-            </button>
-            <button className={`ap-btn${autoPilot ? ' on' : ''}`}
-              onClick={() => { if (!autoPilot) autoProcessed.current.clear(); setAutoPilot(p => !p); }}>
-              <span className="ap-dot" />
-              Auto {autoPilot ? 'On' : 'Off'}
-            </button>
-            </>}
-          </div>
-        </header>
 
         {/* Toolbar */}
         <div className="toolbar">
@@ -1002,6 +970,21 @@ export default function DoctorDashboard({ role }) {
               <CalendarDays size={13} /> Calendar
             </button>
           </div>
+          {canManage && (
+            <div className="fd-actions">
+              <button className="fd-btn ghost" onClick={() => setVisitModal('walkin')} title="Add walk-in">
+                <Footprints size={13} /><span className="fd-label">Walk-in</span>
+              </button>
+              <button className="fd-btn" onClick={() => setVisitModal('booking')} title="New booking">
+                <Plus size={13} /><span className="fd-label">New booking</span>
+              </button>
+              <button className={`ap-btn${autoPilot ? ' on' : ''}`} title="Auto-approve WhatsApp/website requests that don't clash"
+                onClick={() => { if (!autoPilot) autoProcessed.current.clear(); setAutoPilot(p => !p); }}>
+                <span className="ap-dot" />
+                Auto {autoPilot ? 'On' : 'Off'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Table view */}

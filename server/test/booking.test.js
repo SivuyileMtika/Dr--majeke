@@ -107,6 +107,22 @@ test('setVisitStatus: cancelling a walk-in leaves an unrelated slot at the same 
   assert.equal(await slotStatus(db, slotId), 'confirmed');
 });
 
+test('send to doctor: arrived -> ready -> back to waiting room keeps the arrival time', async () => {
+  const db = createFakeFirestore();
+  const walkIn = await booking.createWalkIn(db, { ...base, now: new Date('2026-10-12T07:00:00Z') });
+  // A booked patient must be checked in (arrived) before being sent through.
+  await seedSlot(db, '2026-10-13', '09:00');
+  const booked = await booking.createBooking(db, { ...base, date: '2026-10-13', time: '09:00', status: 'confirmed' });
+  await assert.rejects(booking.setVisitStatus(db, booked.id, 'ready'), err => err.code === 'INVALID_TRANSITION');
+  const ready = await booking.setVisitStatus(db, walkIn.id, 'ready', { by: 'reception', now: new Date('2026-10-12T07:20:00Z') });
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.assigned_by, 'reception');
+  assert.equal(ready.assigned_at, '2026-10-12T07:20:00.000Z');
+  const back = await booking.setVisitStatus(db, walkIn.id, 'arrived');
+  assert.equal(back.assigned_at, null);
+  assert.equal(back.arrived_at, walkIn.arrived_at);
+});
+
 test('setVisitStatus rejects invalid transitions and unknown statuses', async () => {
   const db = createFakeFirestore();
   await seedSlot(db, '2026-10-13', '09:00');

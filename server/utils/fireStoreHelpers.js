@@ -82,7 +82,7 @@ async function getBookedSlots(db) {
   const snap = await db.collection('appointments')
     // Kept in step with ACTIVE_STATUSES in modules/booking — a booking stays
     // "taken" after check-in, not just while pending/confirmed.
-    .where('status', 'in', ['pending_approval', 'confirmed', 'arrived', 'in_consultation', 'completed'])
+    .where('status', 'in', ['pending_approval', 'confirmed', 'arrived', 'ready', 'in_consultation', 'completed'])
     .get();
 
   const result = {};

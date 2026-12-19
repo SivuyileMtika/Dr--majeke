@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import {
   X, Search, UserPlus, Loader2, Clock, Phone, Hash, CalendarDays,
-  Check, UserCheck, UserX, Ban, Footprints, FileText,
+  Check, UserCheck, UserX, Ban, Footprints, FileText, Stethoscope, Undo2,
 } from 'lucide-react';
 import { API_BASE, staffApi } from '../api';
+import { idNumberError, isValidMembershipNumber } from '../validators';
 
 const pad      = n => String(n).padStart(2, '0');
 export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
@@ -14,23 +15,31 @@ export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}
 const S = {
   overlay: {
     position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 9999,
-    display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', overflowY: 'auto',
+    display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '24px 12px', overflowY: 'auto',
   },
   modal: {
     background: '#fff', borderRadius: 8, width: '100%', maxWidth: 520,
     boxShadow: '0 8px 40px rgba(0,0,0,.18)', overflow: 'hidden',
   },
-  hdr:   { padding: '16px 20px', borderBottom: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', gap: 10 },
+  hdr:   { padding: '14px 16px', borderBottom: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', gap: 10 },
   title: { fontWeight: 700, fontSize: 15, flex: 1, color: '#111827' },
   close: { background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', display: 'flex', alignItems: 'center', padding: 2 },
-  body:  { padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 },
+  body:  { padding: 16, display: 'flex', flexDirection: 'column', gap: 16 },
   label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 6 },
   hint:  { color: '#9ca3af', fontWeight: 400 },
   input: {
     width: '100%', border: '1px solid #d1d5db', borderRadius: 5, padding: '8px 11px',
     fontSize: 13, fontFamily: 'inherit', color: '#111827', outline: 'none', background: '#fff',
   },
-  footer: { padding: '0 20px 18px', display: 'flex', gap: 9, justifyContent: 'flex-end', alignItems: 'center' },
+  footer: { padding: '0 16px 16px', display: 'flex', gap: 10, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' },
+  // Fields side by side on wide screens, stacked on a phone.
+  row:   { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 },
+  fieldError: { fontSize: 12, color: '#b91c1c', marginTop: 4 },
+  choice: active => ({
+    flex: 1, minWidth: 120, padding: '12px 14px', borderRadius: 6, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+    border: `2px solid ${active ? '#2563eb' : '#d1d5db'}`, background: active ? '#eff6ff' : '#fff',
+    color: active ? '#1d4ed8' : '#374151',
+  }),
   cancelBtn: {
     background: 'none', border: '1px solid #d1d5db', borderRadius: 5,
     padding: '7px 16px', fontSize: 13, fontWeight: 500, color: '#6b7280', cursor: 'pointer',
@@ -38,17 +47,18 @@ const S = {
   error: { fontSize: 12, color: '#b91c1c', background: '#fee2e2', borderRadius: 5, padding: '8px 10px' },
   note:  { fontSize: 12, color: '#92400e', background: '#fef9c3', borderRadius: 5, padding: '8px 10px' },
   chip: active => ({
-    padding: '6px 12px', borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+    padding: '7px 12px', borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: 'pointer', minWidth: 60,
     border: `1px solid ${active ? '#111827' : '#d1d5db'}`,
     background: active ? '#111827' : '#fff', color: active ? '#fff' : '#374151',
   }),
 };
 
-function Field({ label, hint, children }) {
+function Field({ label, hint, error, children }) {
   return (
-    <div>
+    <div style={{ minWidth: 0 }}>
       <label style={S.label}>{label} {hint && <span style={S.hint}>({hint})</span>}</label>
       {children}
+      {error && <div style={S.fieldError}>{error}</div>}
     </div>
   );
 }
@@ -78,7 +88,7 @@ function PatientPicker({ patient, onSelect }) {
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [creating, setCreating]   = useState(false);
-  const [form, setForm]       = useState({ name: '', phone: '', id_number: '', date_of_birth: '' });
+  const [form, setForm]       = useState({ name: '', phone: '', id_number: '' });
   const [saving, setSaving]   = useState(false);
   const [error, setError]     = useState(null);
   const [note, setNote]       = useState(null);
@@ -141,14 +151,13 @@ function PatientPicker({ patient, onSelect }) {
         <div style={{ fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><UserPlus size={14} /> New patient</div>
         <Field label="Full name"><input style={S.input} value={form.name} onChange={set('name')} autoFocus /></Field>
         <Field label="Cellphone"><input style={S.input} value={form.phone} onChange={set('phone')} placeholder="e.g. 082 123 4567" /></Field>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <div style={{ flex: 1 }}><Field label="ID number" hint="optional"><input style={S.input} value={form.id_number} onChange={set('id_number')} /></Field></div>
-          <div style={{ flex: 1 }}><Field label="Date of birth" hint="optional"><input style={S.input} type="date" value={form.date_of_birth} onChange={set('date_of_birth')} /></Field></div>
-        </div>
+        <Field label="SA ID or passport number" error={form.id_number && idNumberError(form.id_number)}>
+          <input style={S.input} value={form.id_number} onChange={set('id_number')} />
+        </Field>
         {error && <div style={S.error}>{error}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button style={S.cancelBtn} onClick={() => { setCreating(false); setError(null); }}>Back to search</button>
-          <button className="btn-a" disabled={saving || !form.name.trim() || !form.phone.trim()} onClick={register}>
+          <button className="btn-a" disabled={saving || form.name.trim().length < 2 || !form.phone.trim() || !!idNumberError(form.id_number)} onClick={register}>
             {saving ? <Loader2 size={12} className="spinner" /> : <Check size={12} />} Save patient
           </button>
         </div>
@@ -190,19 +199,31 @@ function PatientPicker({ patient, onSelect }) {
 }
 
 // ── New booking / walk-in ───────────────────────────────────────────────
+// Asks what the WhatsApp booking flow asks, in the same order: how the
+// patient pays (and medical aid details), full name, ID/passport number,
+// reason for visit — then a time slot for bookings. Whatever is entered is
+// saved to the patient's profile, so next time it's prefilled.
+
+const OTHER = '__other__';
 
 export function NewVisitModal({ mode, onClose, onDone }) {
   const isWalkIn = mode === 'walkin';
   const [patient, setPatient] = useState(null);
-  const [patientName, setPatientName] = useState('');
+  const [name, setName]       = useState('');
+  const [idNumber, setIdNumber] = useState('');
+  const [payment, setPayment] = useState(null); // must be chosen: 'cash' | 'medical_aid'
+  const [aids, setAids]       = useState([]);
+  const [aidChoice, setAidChoice]   = useState('');
+  const [aidOther, setAidOther]     = useState('');
+  const [planChoice, setPlanChoice] = useState('');
+  const [planOther, setPlanOther]   = useState('');
+  const [member, setMember]   = useState('');
+  const [reason, setReason]   = useState('');
   const [date, setDate]       = useState(todayStr());
   const [slots, setSlots]     = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [time, setTime]       = useState('');
-  const [reason, setReason]   = useState('');
-  const [payment, setPayment] = useState('cash');
-  const [aids, setAids]       = useState([]);
-  const [aid, setAid]         = useState({ medical_aid: '', medical_plan: '', membership_number: '' });
+  const [tried, setTried]     = useState(false); // show field errors after first submit attempt
   const [saving, setSaving]   = useState(false);
   const [error, setError]     = useState(null);
 
@@ -210,15 +231,26 @@ export function NewVisitModal({ mode, onClose, onDone }) {
     axios.get(`${API_BASE}/medical-aids`).then(r => setAids(r.data.data || [])).catch(() => {});
   }, []);
 
-  // Prefill payment details from what's on file for this patient.
+  // Prefill from the patient's profile (payment method itself is asked fresh every visit).
   useEffect(() => {
     if (!patient) return;
-    setPatientName(patient.name || '');
-    if (patient.medical_aid) {
-      setPayment('medical_aid');
-      setAid({ medical_aid: patient.medical_aid || '', medical_plan: patient.medical_plan || '', membership_number: patient.membership_number || '' });
-    }
+    setName(patient.name || '');
+    setIdNumber(patient.id_number || '');
+    setMember(patient.membership_number || '');
   }, [patient]);
+
+  // Medical aid on file -> preselect it (or "Other") once the list is loaded.
+  useEffect(() => {
+    if (!patient?.medical_aid || payment !== 'medical_aid' || aidChoice) return;
+    const known = aids.find(a => a.name === patient.medical_aid);
+    setAidChoice(known ? known.name : OTHER);
+    if (!known) setAidOther(patient.medical_aid);
+    const plans = known?.plans || [];
+    if (patient.medical_plan) {
+      if (plans.includes(patient.medical_plan)) setPlanChoice(patient.medical_plan);
+      else { setPlanChoice(OTHER); setPlanOther(patient.medical_plan); }
+    }
+  }, [patient, payment, aids, aidChoice]);
 
   useEffect(() => {
     if (isWalkIn || !date) return;
@@ -231,25 +263,41 @@ export function NewVisitModal({ mode, onClose, onDone }) {
     return () => { cancelled = true; };
   }, [date, isWalkIn]);
 
-  const plans = aids.find(a => a.name === aid.medical_aid)?.plans || [];
-  const canSubmit = patient && (patient.name || patientName.trim()) && (isWalkIn || (date && time)) && !saving;
+  const plans = aids.find(a => a.name === aidChoice)?.plans || [];
+  const medicalAid = aidChoice === OTHER ? aidOther.trim() : aidChoice;
+  const plan = planChoice === OTHER ? planOther.trim() : planChoice;
+
+  const errors = {
+    payment: !payment && 'Choose cash or medical aid',
+    aid:     payment === 'medical_aid' && medicalAid.length < 2 && 'Choose the medical aid',
+    member:  payment === 'medical_aid' && !isValidMembershipNumber(member.trim()) && 'Membership number: 4-15 letters/numbers, at least one digit',
+    name:    name.trim().length < 2 && "Enter the patient's full name",
+    id:      idNumberError(idNumber),
+    reason:  reason.trim().length < 2 && 'Enter the reason for the visit',
+    time:    !isWalkIn && !time && 'Choose a time',
+  };
+  const err = k => (tried ? errors[k] || null : null);
+  const valid = !Object.values(errors).some(Boolean);
 
   const submit = async () => {
+    setTried(true);
+    if (!patient || !valid) return;
     setSaving(true); setError(null);
     try {
       const body = {
         patient_id: patient.id,
-        patient_name: patientName.trim() || undefined,
-        reason_for_visit: reason.trim() || null,
+        patient_name: name.trim(),
+        id_number: idNumber.replace(/\s/g, ''),
+        reason_for_visit: reason.trim(),
         payment_method: payment,
-        ...(payment === 'medical_aid' ? aid : {}),
+        ...(payment === 'medical_aid' ? { medical_aid: medicalAid, medical_plan: plan || null, membership_number: member.trim() } : {}),
       };
       if (isWalkIn) {
         await staffApi('post', '/walk-ins', body);
-        onDone(`${patientName || patient.name} added to today's queue`);
+        onDone(`${name.trim()} added to today's queue`);
       } else {
         await staffApi('post', '/bookings', { ...body, date, time });
-        onDone(`Booked ${patientName || patient.name} for ${date} at ${time}`);
+        onDone(`Booked ${name.trim()} for ${date} at ${time}`);
       }
     } catch (e) {
       setError(e.message);
@@ -264,76 +312,89 @@ export function NewVisitModal({ mode, onClose, onDone }) {
       onClose={onClose}
       footer={<>
         <button style={S.cancelBtn} onClick={onClose}>Cancel</button>
-        <button className="btn-a" style={{ padding: '7px 16px', fontSize: 13 }} disabled={!canSubmit} onClick={submit}>
+        <button className="btn-a" style={{ padding: '8px 16px', fontSize: 13 }} disabled={!patient || saving} onClick={submit}>
           {saving ? <Loader2 size={13} className="spinner" /> : <Check size={13} />}
           {isWalkIn ? 'Add to queue' : 'Confirm booking'}
         </button>
       </>}
     >
-      <PatientPicker patient={patient} onSelect={setPatient} />
+      <PatientPicker patient={patient} onSelect={p => { setPatient(p); setTried(false); setPayment(null); setAidChoice(''); setPlanChoice(''); }} />
 
       {patient && (
         <>
-          {!patient.name && (
-            <Field label="Patient name" hint="none on file yet">
-              <input style={S.input} value={patientName} onChange={e => setPatientName(e.target.value)} autoFocus />
-            </Field>
+          <Field label="How will the patient pay?" error={err('payment')}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button style={S.choice(payment === 'cash')} onClick={() => setPayment('cash')}>Cash</button>
+              <button style={S.choice(payment === 'medical_aid')} onClick={() => setPayment('medical_aid')}>Medical aid</button>
+            </div>
+            {patient.medical_aid && payment !== 'medical_aid' && (
+              <div style={{ fontSize: 12, color: '#6b7280', marginTop: 6 }}>On file: {patient.medical_aid}{patient.medical_plan ? ` · ${patient.medical_plan}` : ''}</div>
+            )}
+          </Field>
+
+          {payment === 'medical_aid' && (
+            <>
+              <div style={S.row}>
+                <Field label="Medical aid" error={err('aid')}>
+                  <select style={S.input} value={aidChoice} onChange={e => { setAidChoice(e.target.value); setPlanChoice(''); }}>
+                    <option value="">Choose…</option>
+                    {aids.map(a => <option key={a.id} value={a.name}>{a.name}</option>)}
+                    <option value={OTHER}>Other</option>
+                  </select>
+                  {aidChoice === OTHER && (
+                    <input style={{ ...S.input, marginTop: 8 }} placeholder="Medical aid name" value={aidOther} onChange={e => setAidOther(e.target.value)} />
+                  )}
+                </Field>
+                <Field label="Plan" hint="optional">
+                  <select style={S.input} value={planChoice} onChange={e => setPlanChoice(e.target.value)} disabled={!aidChoice}>
+                    <option value="">{aidChoice ? 'Choose…' : 'Choose medical aid first'}</option>
+                    {plans.map(p => <option key={p} value={p}>{p}</option>)}
+                    <option value={OTHER}>Other</option>
+                  </select>
+                  {planChoice === OTHER && (
+                    <input style={{ ...S.input, marginTop: 8 }} placeholder="Plan name" value={planOther} onChange={e => setPlanOther(e.target.value)} />
+                  )}
+                </Field>
+              </div>
+              <Field label="Membership number" error={err('member')}>
+                <input style={S.input} value={member} onChange={e => setMember(e.target.value)} />
+              </Field>
+            </>
           )}
+
+          <div style={S.row}>
+            <Field label="Full name" error={err('name')}>
+              <input style={S.input} value={name} onChange={e => setName(e.target.value)} />
+            </Field>
+            <Field label="SA ID or passport number" error={err('id')}>
+              <input style={S.input} value={idNumber} onChange={e => setIdNumber(e.target.value)} />
+            </Field>
+          </div>
+
+          <Field label="Reason for visit" error={err('reason')}>
+            <textarea style={{ ...S.input, minHeight: 64, resize: 'vertical' }} value={reason} onChange={e => setReason(e.target.value)} />
+          </Field>
 
           {!isWalkIn && (
             <>
               <Field label="Date">
                 <input style={S.input} type="date" value={date} min={todayStr()} onChange={e => setDate(e.target.value)} />
               </Field>
-              <Field label="Time">
+              <Field label="Time" error={err('time')}>
                 {slotsLoading
                   ? <Loader2 size={14} className="spinner" color="#9ca3af" />
                   : slots.length === 0
                     ? <div style={{ fontSize: 12, color: '#9ca3af' }}>No free slots on this date.</div>
-                    : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                         {slots.map(t => <button key={t} style={S.chip(time === t)} onClick={() => setTime(t)}>{t}</button>)}
                       </div>}
-              </Field>
-            </>
-          )}
-
-          <Field label="Reason for visit" hint="optional">
-            <textarea style={{ ...S.input, minHeight: 60, resize: 'vertical' }} value={reason} onChange={e => setReason(e.target.value)} />
-          </Field>
-
-          <Field label="Payment">
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button style={S.chip(payment === 'cash')} onClick={() => setPayment('cash')}>Cash</button>
-              <button style={S.chip(payment === 'medical_aid')} onClick={() => setPayment('medical_aid')}>Medical aid</button>
-            </div>
-          </Field>
-
-          {payment === 'medical_aid' && (
-            <>
-              <div style={{ display: 'flex', gap: 10 }}>
-                <div style={{ flex: 1 }}>
-                  <Field label="Medical aid">
-                    <input style={S.input} list="fd-aids" value={aid.medical_aid}
-                      onChange={e => setAid(a => ({ ...a, medical_aid: e.target.value }))} />
-                    <datalist id="fd-aids">{aids.map(a => <option key={a.id} value={a.name} />)}</datalist>
-                  </Field>
-                </div>
-                <div style={{ flex: 1 }}>
-                  <Field label="Plan" hint="optional">
-                    <input style={S.input} list="fd-plans" value={aid.medical_plan}
-                      onChange={e => setAid(a => ({ ...a, medical_plan: e.target.value }))} />
-                    <datalist id="fd-plans">{plans.map(p => <option key={p} value={p} />)}</datalist>
-                  </Field>
-                </div>
-              </div>
-              <Field label="Membership number">
-                <input style={S.input} value={aid.membership_number} onChange={e => setAid(a => ({ ...a, membership_number: e.target.value }))} />
               </Field>
             </>
           )}
         </>
       )}
 
+      {tried && !valid && patient && <div style={S.error}>Please complete the highlighted fields.</div>}
       {error && <div style={S.error}>{error}</div>}
     </Modal>
   );
@@ -377,7 +438,7 @@ const fmtWait = m => (m == null ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 6
 
 function QueueSection({ title, count, children, empty }) {
   return (
-    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
       <div style={{ padding: '10px 16px', borderBottom: '1px solid #f3f4f6', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.5px', color: '#6b7280', display: 'flex', justifyContent: 'space-between' }}>
         <span>{title}</span><span>{count}</span>
       </div>
@@ -428,6 +489,7 @@ export function TodayQueue({ appointments, onOpen, onStatus, onCancel, actionLoa
   const byTime = (a, b) => (a.time || '').localeCompare(b.time || '');
 
   const waiting  = todays.filter(a => a.status === 'arrived').sort((a, b) => (a.arrived_at || '').localeCompare(b.arrived_at || ''));
+  const sent     = todays.filter(a => a.status === 'ready').sort((a, b) => (a.assigned_at || '').localeCompare(b.assigned_at || ''));
   const expected = todays.filter(a => a.status === 'confirmed' || a.status === 'pending_approval').sort(byTime);
   const done     = todays.filter(a => DONE_LABELS[a.status]).sort(byTime);
 
@@ -437,7 +499,23 @@ export function TodayQueue({ appointments, onOpen, onStatus, onCancel, actionLoa
         {waiting.map((apt, i) => (
           <QueueRow key={apt.id} apt={apt} onOpen={onOpen}
             meta={<span style={{ color: '#92400e', fontWeight: 600 }}>#{i + 1} · waiting {fmtWait(minutesSince(apt.arrived_at))}</span>}>
-            <button className="btn-r" disabled={!!actionLoading[apt.id]} onClick={() => onCancel(apt)}><Ban size={12} /> Cancel</button>
+            <button className="btn-a" disabled={!!actionLoading[apt.id]} onClick={() => onStatus(apt, 'ready')}>
+              {actionLoading[apt.id] ? <Loader2 size={12} className="spinner" /> : <Stethoscope size={12} />} Send to doctor
+            </button>
+            <button className="btn-r" disabled={!!actionLoading[apt.id]} onClick={() => onCancel(apt)} title="Cancel visit"><Ban size={12} /></button>
+          </QueueRow>
+        ))}
+      </QueueSection>
+
+      <QueueSection title="Sent to doctor" count={sent.length} empty="Nobody waiting for the doctor.">
+        {sent.map(apt => (
+          <QueueRow key={apt.id} apt={apt} onOpen={onOpen}
+            meta={<span style={{ color: '#1d4ed8', fontWeight: 600 }}>sent {fmtWait(minutesSince(apt.assigned_at))} ago</span>}>
+            <button className="btn-r" style={{ color: '#374151', borderColor: '#d1d5db' }} disabled={!!actionLoading[apt.id]}
+              onClick={() => onStatus(apt, 'arrived')} title="Take back to the waiting room">
+              <Undo2 size={12} /> Back
+            </button>
+            <button className="btn-r" disabled={!!actionLoading[apt.id]} onClick={() => onCancel(apt)} title="Cancel visit"><Ban size={12} /></button>
           </QueueRow>
         ))}
       </QueueSection>
@@ -455,7 +533,7 @@ export function TodayQueue({ appointments, onOpen, onStatus, onCancel, actionLoa
         ))}
       </QueueSection>
 
-      <QueueSection title="Done" count={done.length} empty="Nothing yet.">
+      <QueueSection title="With doctor & seen" count={done.length} empty="Nothing yet.">
         {done.map(apt => {
           const [label, color, bg] = DONE_LABELS[apt.status];
           return (

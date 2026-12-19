@@ -21,7 +21,6 @@
 // in_consultation, finalising moves it to completed.
 
 const identity = require('../identity');
-const booking = require('../booking');
 
 class ClinicalError extends Error {
   constructor(code, message) {
@@ -35,7 +34,9 @@ const consultationsCol = db => db.collection('consultations');
 const profilesCol = db => db.collection('clinical_profiles');
 
 const MAX_TEXT = 5000;
-const START_FROM = ['arrived', 'confirmed', 'pending_approval'];
+// The doctor only starts consultations for patients reception has sent
+// through (status `ready`).
+const START_FROM = ['ready'];
 
 function audit(db, { actor, action, patientId, resourceId, now }) {
   return db.collection('audit_log').add({
@@ -125,6 +126,7 @@ function cleanFollowUp(fu) {
 const EDITABLE = {
   vitals:               cleanVitals,
   presenting_complaint: text,
+  notes:                text, // the quick-note box; history/examination/plan are the optional detailed fields
   history:              text,
   examination:          text,
   diagnoses:            cleanDiagnoses,
@@ -158,27 +160,12 @@ async function viewConsultation(db, id, { doctor, now } = {}) {
   return c;
 }
 
-// Starts (or resumes) the consultation for an appointment. Idempotent: if
-// the appointment already has one, that one is returned instead of a
-// second being created. Given a patientId instead (doctor seeing someone
-// who never went through reception), a walk-in visit is created first.
-async function startConsultation(db, { appointmentId, patientId, doctor, now }) {
+// Starts (or resumes) the consultation for an appointment reception has
+// sent through. Idempotent: if the appointment already has one, that one
+// is returned instead of a second being created.
+async function startConsultation(db, { appointmentId, doctor, now }) {
   const at = (now || new Date()).toISOString();
-
-  if (!appointmentId) {
-    if (!patientId) throw new ClinicalError('INVALID_INPUT', 'appointment_id or patient_id is required');
-    const patient = await identity.getPatientById(db, patientId);
-    if (!patient) throw new ClinicalError('NOT_FOUND', 'Patient not found');
-    if (!patient.name) throw new ClinicalError('INVALID_INPUT', 'Patient has no name on file');
-    const walkIn = await booking.createWalkIn(db, {
-      phone: patient.phone, patientId: patient.id, patientName: patient.name,
-      paymentMethod: patient.medical_aid ? 'medical_aid' : 'cash',
-      medicalAid: patient.medical_aid, medicalPlan: patient.medical_plan,
-      membershipNumber: patient.membership_number, idNumber: patient.id_number,
-      createdBy: doctor?.name, now,
-    });
-    appointmentId = walkIn.id;
-  }
+  if (!appointmentId) throw new ClinicalError('INVALID_INPUT', 'appointment_id is required');
 
   const apptRef = db.collection('appointments').doc(appointmentId);
   const apptSnap = await apptRef.get();
@@ -198,7 +185,9 @@ async function startConsultation(db, { appointmentId, patientId, doctor, now }) 
     const fresh = (await txn.get(apptRef)).data();
     if (fresh.consultation_id) return { id: fresh.consultation_id, resumed: true };
     if (!START_FROM.includes(fresh.status)) {
-      throw new ClinicalError('INVALID_STATE', `Cannot start a consultation for a ${fresh.status} appointment`);
+      throw new ClinicalError('INVALID_STATE', fresh.status === 'arrived'
+        ? 'Reception has not sent this patient to the doctor yet'
+        : `Cannot start a consultation for a ${fresh.status} appointment`);
     }
 
     const data = {
@@ -215,6 +204,7 @@ async function startConsultation(db, { appointmentId, patientId, doctor, now }) 
       reason_for_visit:     fresh.reason_for_visit || fresh.reason || null,
       vitals:               cleanVitals(),
       presenting_complaint: fresh.reason_for_visit || fresh.reason || null,
+      notes:                null,
       history:              null,
       examination:          null,
       diagnoses:            [],
@@ -314,7 +304,7 @@ async function addAmendment(db, id, amendmentText, { doctor, now } = {}) {
 }
 
 // For a consultation started by mistake: deletes the draft and puts the
-// patient back in the waiting room. Finalised notes can't be discarded.
+// patient back at the top of the doctor's list (`ready`). Finalised notes can't be discarded.
 async function discardConsultation(db, id, { doctor, now } = {}) {
   const at = (now || new Date()).toISOString();
   const ref = consultationsCol(db).doc(id);
@@ -331,9 +321,9 @@ async function discardConsultation(db, id, { doctor, now } = {}) {
     if (apptSnap.exists) {
       const apt = apptSnap.data();
       txn.update(apptRef, {
-        status:          'arrived',
+        status:          'ready',
         consultation_id: null,
-        status_history:  [...(apt.status_history || []), { status: 'arrived', at, by: doctor?.name || 'Doctor', reason: 'consultation discarded' }],
+        status_history:  [...(apt.status_history || []), { status: 'ready', at, by: doctor?.name || 'Doctor', reason: 'consultation discarded' }],
       });
     }
     return c.patient_id;
